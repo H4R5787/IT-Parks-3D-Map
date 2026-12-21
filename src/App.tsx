@@ -1,0 +1,687 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Box,
+  Building2,
+  ExternalLink,
+  List,
+  Map as MapIcon,
+  PanelRightClose,
+  PanelRightOpen,
+  RotateCcw,
+  Search,
+} from 'lucide-react';
+import { CAMPUSES, CITY_HUBS, COMPANY_LIST } from './data/campuses';
+import { OSM_PARK_DATA, REAL_IT_PARKS, type VerifiedParkMeta } from './data/osmParks';
+import type {
+  Campus,
+  CompanyId,
+  MobileTab,
+  WorkspaceLayout,
+} from './types/campus';
+import type { OsmBuildingProps } from './types/osmPark';
+import { buildGoogleMapsUrl, filterCampuses } from './utils/campusUtils';
+import { CampusMap } from './components/CampusMap';
+import { Campus3DViewer } from './components/Campus3DViewer';
+import { BuildingInspector } from './components/BuildingInspector';
+import { RealMap3DPark } from './components/RealMap3DPark';
+import { RealParkInspector } from './components/RealParkInspector';
+
+type AppViewMode = 'parks' | 'buildings';
+
+const PARK_CITIES = Array.from(new Set(REAL_IT_PARKS.map((p) => p.city)));
+
+export default function App() {
+  const [viewMode, setViewMode] = useState<AppViewMode>('parks');
+
+  // Real-Map 3D IT Parks state (default: ITPL Whitefield Bangalore)
+  const [selectedParkId, setSelectedParkId] = useState<string>(REAL_IT_PARKS[0].id);
+  const [selectedOsmBuildingId, setSelectedOsmBuildingId] = useState<string | null>(null);
+  const [parkSearchQuery, setParkSearchQuery] = useState<string>('');
+  const [parkCityFilter, setParkCityFilter] = useState<string>('All');
+
+  // Single-Building Exploded Studio state
+  const [selectedId, setSelectedId] = useState<string>(CAMPUSES[0].id);
+  const [companyFilter, setCompanyFilter] = useState<CompanyId | 'All'>('All');
+  const [cityFilter, setCityFilter] = useState<string>('All');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+
+  // Shared workspace layout & responsive state
+  const [layout, setLayout] = useState<WorkspaceLayout>('split');
+  const [inspectorOpen, setInspectorOpen] = useState<boolean>(true);
+  const [mobileTab, setMobileTab] = useState<MobileTab>('3d');
+  const [mobileGuideOpen, setMobileGuideOpen] = useState<boolean>(false);
+  const [focusHub, setFocusHub] = useState<{
+    lat: number;
+    lng: number;
+    zoom: number;
+    nonce: number;
+  } | null>(null);
+
+  const filteredParks = useMemo(() => {
+    const q = parkSearchQuery.trim().toLowerCase();
+    return REAL_IT_PARKS.filter((park) => {
+      if (parkCityFilter !== 'All' && park.city !== parkCityFilter) return false;
+      if (!q) return true;
+      const ds = OSM_PARK_DATA[park.id];
+      const bldgNames = ds
+        ? ds.buildings.features
+            .filter((f) => f.properties.isCore)
+            .map((f) => `${f.properties.name} ${f.properties.tenants.join(' ')}`)
+            .join(' ')
+        : '';
+      const haystack = [
+        park.name,
+        park.shortName,
+        park.city,
+        park.area,
+        park.address,
+        park.verifiedCompanies.join(' '),
+        bldgNames,
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [parkCityFilter, parkSearchQuery]);
+
+  const selectedPark: VerifiedParkMeta = useMemo(() => {
+    const direct = REAL_IT_PARKS.find((p) => p.id === selectedParkId);
+    if (direct) return direct;
+    return filteredParks[0] ?? REAL_IT_PARKS[0];
+  }, [selectedParkId, filteredParks]);
+
+  const selectedDataset = OSM_PARK_DATA[selectedPark.id];
+
+  const selectedOsmBuilding: OsmBuildingProps | null = useMemo(() => {
+    if (!selectedOsmBuildingId) return null;
+    const found = selectedDataset.buildings.features.find(
+      (f) => f.properties.id === selectedOsmBuildingId
+    );
+    return found ? found.properties : null;
+  }, [selectedDataset, selectedOsmBuildingId]);
+
+  const filteredCampuses = useMemo(
+    () =>
+      filterCampuses(CAMPUSES, {
+        company: companyFilter,
+        city: cityFilter,
+        query: searchQuery,
+      }),
+    [companyFilter, cityFilter, searchQuery]
+  );
+
+  const selectedCampus: Campus = useMemo(() => {
+    const direct = CAMPUSES.find((c) => c.id === selectedId);
+    if (direct) return direct;
+    return filteredCampuses[0] ?? CAMPUSES[0];
+  }, [selectedId, filteredCampuses]);
+
+  const handleSelectPark = (parkId: string) => {
+    setSelectedParkId(parkId);
+    setSelectedOsmBuildingId(null);
+    if (window.innerWidth < 1024 && mobileTab === 'list') {
+      setMobileTab('3d');
+    }
+  };
+
+  const handleSelectCampus = (campus: Campus) => {
+    setSelectedId(campus.id);
+    if (window.innerWidth < 1024 && mobileTab === 'list') {
+      setMobileTab('3d');
+    }
+  };
+
+  const handleOpenFlagshipCampus = (campusId: string) => {
+    setSelectedId(campusId);
+    setViewMode('buildings');
+    setLayout('split');
+    setMobileGuideOpen(false);
+    setMobileTab('3d');
+  };
+
+  const handleCityChange = (city: string) => {
+    setCityFilter(city);
+    const hub = CITY_HUBS.find((h) => h.name === (city === 'All' ? 'All Cities' : city));
+    if (hub) {
+      setFocusHub({ lat: hub.lat, lng: hub.lng, zoom: hub.zoom, nonce: Date.now() });
+    }
+  };
+
+  const handleResetParkFilters = () => {
+    setParkCityFilter('All');
+    setParkSearchQuery('');
+  };
+
+  const handleResetFilters = () => {
+    setCompanyFilter('All');
+    setCityFilter('All');
+    setSearchQuery('');
+    const india = CITY_HUBS[0];
+    setFocusHub({ lat: india.lat, lng: india.lng, zoom: india.zoom, nonce: Date.now() });
+  };
+
+  const hasActiveParkFilters = parkCityFilter !== 'All' || parkSearchQuery.trim() !== '';
+  const hasActiveFilters =
+    companyFilter !== 'All' || cityFilter !== 'All' || searchQuery.trim() !== '';
+
+  const headerMapsUrl =
+    viewMode === 'parks'
+      ? buildGoogleMapsUrl(
+          selectedOsmBuilding ? selectedOsmBuilding.cy : selectedPark.lat,
+          selectedOsmBuilding ? selectedOsmBuilding.cx : selectedPark.lng,
+          selectedOsmBuilding
+            ? `${selectedOsmBuilding.name} ${selectedPark.shortName}`
+            : selectedPark.name
+        )
+      : buildGoogleMapsUrl(selectedCampus.lat, selectedCampus.lng, selectedCampus.name);
+
+  return (
+    <div className="flex h-screen w-full flex-col overflow-hidden bg-slate-50 text-slate-900">
+      {/* Top Bar Contract: 3 clean single-row zones */}
+      <header className="flex h-13 shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 lg:gap-8 lg:px-5">
+        <a
+          href="#top"
+          onClick={(e) => {
+            e.preventDefault();
+            setViewMode('parks');
+            setLayout('split');
+            setInspectorOpen(true);
+          }}
+          className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
+        >
+          Campus3D Atlas
+        </a>
+
+        <nav
+          aria-label="Workspace view"
+          className="hidden items-center gap-6 text-sm font-medium text-slate-600 md:flex"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setViewMode('parks');
+              setLayout('split');
+            }}
+            className={`cursor-pointer border-b-2 py-3.5 transition-colors whitespace-nowrap shrink-0 ${
+              viewMode === 'parks'
+                ? 'border-slate-900 text-slate-900'
+                : 'border-transparent hover:text-slate-900'
+            }`}
+          >
+            IT Parks 3D Map
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setViewMode('buildings');
+              setLayout('split');
+            }}
+            className={`cursor-pointer border-b-2 py-3.5 transition-colors whitespace-nowrap shrink-0 ${
+              viewMode === 'buildings'
+                ? 'border-slate-900 text-slate-900'
+                : 'border-transparent hover:text-slate-900'
+            }`}
+          >
+            Exploded buildings
+          </button>
+          <button
+            type="button"
+            onClick={() => setInspectorOpen((prev) => !prev)}
+            className="hidden cursor-pointer items-center gap-1.5 py-3.5 text-slate-600 transition-colors hover:text-slate-900 whitespace-nowrap shrink-0 lg:inline-flex"
+          >
+            {inspectorOpen ? (
+              <PanelRightClose className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <PanelRightOpen className="h-4 w-4" aria-hidden="true" />
+            )}
+            {viewMode === 'parks' ? 'Park details' : 'Building guide'}
+          </button>
+        </nav>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <a
+            href={headerMapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0"
+          >
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            Open in Google Maps
+          </a>
+        </div>
+      </header>
+
+      {/* Main Content Area */}
+      <main className="relative flex min-h-0 flex-1 overflow-hidden">
+        {/* Left Directory Sidebar */}
+        <aside
+          aria-label={viewMode === 'parks' ? 'IT parks directory' : 'Company campus directory'}
+          className={`${
+            mobileTab === 'list' ? 'flex w-full' : 'hidden'
+          } min-h-0 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex lg:w-[272px]`}
+        >
+          {/* Mobile mode switcher inside directory */}
+          <div className="flex gap-1 border-b border-slate-200 bg-slate-50 p-1.5 lg:hidden">
+            <button
+              type="button"
+              onClick={() => setViewMode('parks')}
+              className={`flex-1 rounded px-2 py-1.5 text-xs font-medium cursor-pointer ${
+                viewMode === 'parks' ? 'bg-slate-900 text-white' : 'text-slate-700'
+              }`}
+            >
+              IT Parks Map
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('buildings')}
+              className={`flex-1 rounded px-2 py-1.5 text-xs font-medium cursor-pointer ${
+                viewMode === 'buildings' ? 'bg-slate-900 text-white' : 'text-slate-700'
+              }`}
+            >
+              Exploded 3D
+            </button>
+          </div>
+
+          {viewMode === 'parks' ? (
+            <>
+              <div className="space-y-2.5 border-b border-slate-200 p-3">
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={parkSearchQuery}
+                    onChange={(e) => setParkSearchQuery(e.target.value)}
+                    placeholder="Search ITPL, Discoverer, TCS..."
+                    aria-label="Search IT parks, buildings, and companies"
+                    className="w-full rounded-md border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <select
+                    value={parkCityFilter}
+                    onChange={(e) => setParkCityFilter(e.target.value)}
+                    aria-label="Filter IT parks by city"
+                    className="flex-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:border-slate-400 focus:outline-none"
+                  >
+                    <option value="All">All cities</option>
+                    {PARK_CITIES.map((city) => (
+                      <option key={city} value={city}>
+                        {city}
+                      </option>
+                    ))}
+                  </select>
+
+                  {hasActiveParkFilters && (
+                    <button
+                      type="button"
+                      onClick={handleResetParkFilters}
+                      aria-label="Reset IT park filters"
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer whitespace-nowrap"
+                    >
+                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                      Reset
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between border-b border-slate-100 px-3 py-1.5 text-[11px] text-slate-500">
+                <span>
+                  <span className="font-mono-tabular font-semibold text-slate-800">
+                    {filteredParks.length}
+                  </span>{' '}
+                  {filteredParks.length === 1 ? 'IT park' : 'IT parks'}
+                </span>
+                <span>Exact OSM footprints</span>
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-y-auto studio-scroll divide-y divide-slate-100">
+                {filteredParks.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center gap-2.5 p-6 text-center">
+                    <p className="text-xs font-medium text-slate-700">
+                      No IT parks match those filters
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleResetParkFilters}
+                      className="mt-1 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 cursor-pointer"
+                    >
+                      Show all IT parks
+                    </button>
+                  </div>
+                ) : (
+                  filteredParks.map((park) => {
+                    const isSelected = park.id === selectedPark.id;
+                    const ds = OSM_PARK_DATA[park.id];
+                    const totalBld = ds ? ds.buildings.features.length : 0;
+                    const namedBld = ds
+                      ? ds.buildings.features.filter((f) => f.properties.isCore).length
+                      : 0;
+                    return (
+                      <button
+                        key={park.id}
+                        type="button"
+                        onClick={() => handleSelectPark(park.id)}
+                        aria-pressed={isSelected}
+                        className={`flex w-full flex-col gap-0.5 px-3 py-2.5 text-left transition-colors cursor-pointer ${
+                          isSelected ? 'bg-slate-100' : 'hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[12.5px] font-semibold text-slate-900">
+                            {park.shortName}
+                          </span>
+                          <span className="shrink-0 font-mono-tabular text-[10.5px] font-medium text-slate-600">
+                            {namedBld} named
+                          </span>
+                        </div>
+                        <div className="truncate text-[11px] text-slate-500">
+                          {park.city} · {totalBld} mapped buildings
+                        </div>
+                        <div className="mt-0.5 truncate text-[10.5px] text-slate-400">
+                          {park.verifiedCompanies.slice(0, 4).join(', ')}
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="border-t border-slate-200 bg-slate-50 p-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode('buildings');
+                    setLayout('split');
+                  }}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-100 cursor-pointer"
+                >
+                  <Box className="h-3.5 w-3.5" aria-hidden="true" />
+                  Exploded single buildings (16)
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="space-y-2.5 border-b border-slate-200 p-3">
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search TCS, Wipro, Pune..."
+                    aria-label="Search corporate campuses"
+                    className="w-full rounded-md border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <select
+                    value={cityFilter}
+                    onChange={(e) => handleCityChange(e.target.value)}
+                    aria-label="Filter by city"
+                    className="flex-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:border-slate-400 focus:outline-none"
+                  >
+                    <option value="All">All cities</option>
+                    {CITY_HUBS.slice(1).map((hub) => (
+                      <option key={hub.name} value={hub.name}>
+                        {hub.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      onClick={handleResetFilters}
+                      aria-label="Reset filters"
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer whitespace-nowrap"
+                    >
+                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                      Reset
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-1" role="group" aria-label="Filter by company">
+                  <button
+                    type="button"
+                    onClick={() => setCompanyFilter('All')}
+                    className={`rounded px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      companyFilter === 'All'
+                        ? 'bg-slate-900 text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    All
+                  </button>
+                  {COMPANY_LIST.map((co) => (
+                    <button
+                      key={co}
+                      type="button"
+                      onClick={() => setCompanyFilter(co)}
+                      className={`rounded px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                        companyFilter === co
+                          ? 'bg-slate-900 text-white'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      {co === 'Tech Mahindra' ? 'TechM' : co}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between border-b border-slate-100 px-3 py-1.5 text-[11px] text-slate-500">
+                <span>
+                  <span className="font-mono-tabular font-semibold text-slate-800">
+                    {filteredCampuses.length}
+                  </span>{' '}
+                  {filteredCampuses.length === 1 ? 'campus' : 'campuses'}
+                </span>
+                <span>Select to inspect</span>
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-y-auto studio-scroll divide-y divide-slate-100">
+                {filteredCampuses.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center gap-2.5 p-6 text-center">
+                    <p className="text-xs font-medium text-slate-700">
+                      No campuses match those filters
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleResetFilters}
+                      className="mt-1 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 cursor-pointer"
+                    >
+                      Show all campuses
+                    </button>
+                  </div>
+                ) : (
+                  filteredCampuses.map((campus) => {
+                    const isSelected = campus.id === selectedCampus.id;
+                    return (
+                      <button
+                        key={campus.id}
+                        type="button"
+                        onClick={() => handleSelectCampus(campus)}
+                        aria-pressed={isSelected}
+                        className={`flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition-colors cursor-pointer ${
+                          isSelected ? 'bg-slate-100' : 'hover:bg-slate-50'
+                        }`}
+                      >
+                        <span
+                          className="mt-1 h-2.5 w-2.5 shrink-0 rounded-sm"
+                          style={{ backgroundColor: campus.brandColor }}
+                          aria-hidden="true"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-[12.5px] font-semibold text-slate-900">
+                            {campus.shortLabel}
+                          </div>
+                          <div className="mt-0.5 truncate text-[11px] text-slate-500">
+                            {campus.company} · {campus.city}
+                          </div>
+                          <div className="mt-0.5 truncate text-[10.5px] font-mono-tabular text-slate-400">
+                            {campus.dimensions.floors} fl · {campus.dimensions.height}m ·{' '}
+                            {campus.previewImage ? 'Photo + 3D' : 'Elevation + 3D'}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </>
+          )}
+        </aside>
+
+        {/* Center Spatial Stage */}
+        <div
+          className={`${
+            mobileTab === 'list' || mobileGuideOpen ? 'hidden lg:flex' : 'flex'
+          } min-h-0 min-w-0 flex-1 flex-col overflow-hidden`}
+        >
+          {viewMode === 'parks' ? (
+            <div className="flex h-full w-full min-h-0 flex-1">
+              <RealMap3DPark
+                parkMeta={selectedPark}
+                dataset={selectedDataset}
+                selectedBuildingId={selectedOsmBuildingId}
+                onSelectBuilding={(bld) => {
+                  setSelectedOsmBuildingId(bld ? bld.id : null);
+                  if (bld && window.innerWidth >= 1024) setInspectorOpen(true);
+                }}
+                isExpanded={!inspectorOpen}
+                onToggleExpand={() => setInspectorOpen((prev) => !prev)}
+              />
+            </div>
+          ) : (
+            <div className="relative flex min-h-0 flex-1 flex-col">
+              <div
+                className={`${
+                  mobileTab === '3d' ? 'flex' : 'hidden lg:flex'
+                } ${
+                  layout === 'map'
+                    ? 'lg:hidden'
+                    : layout === 'studio'
+                    ? 'h-full flex-1'
+                    : 'h-full lg:h-[58%] lg:border-b lg:border-slate-200'
+                } min-h-[260px] w-full flex-col`}
+              >
+                <Campus3DViewer
+                  campus={selectedCampus}
+                  isExpanded={layout === 'studio'}
+                  onToggleExpand={() =>
+                    setLayout((prev) => (prev === 'studio' ? 'split' : 'studio'))
+                  }
+                />
+              </div>
+
+              <div
+                className={`${
+                  mobileTab === 'map' ? 'flex' : 'hidden lg:flex'
+                } ${
+                  layout === 'studio'
+                    ? 'lg:hidden'
+                    : layout === 'map'
+                    ? 'h-full flex-1'
+                    : 'h-full lg:h-[42%]'
+                } min-h-[240px] w-full flex-col`}
+              >
+                <CampusMap
+                  campuses={filteredCampuses.length > 0 ? filteredCampuses : [selectedCampus]}
+                  selectedCampus={selectedCampus}
+                  onSelectCampus={handleSelectCampus}
+                  focusHub={focusHub}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Right Details Inspector */}
+        <aside
+          aria-label={viewMode === 'parks' ? 'Selected IT park details' : 'Selected building architectural details'}
+          className={`${
+            mobileGuideOpen
+              ? 'flex w-full'
+              : inspectorOpen
+              ? 'hidden lg:flex lg:w-[324px] xl:w-[360px]'
+              : 'hidden'
+          } min-h-0 shrink-0 flex-col border-l border-slate-200 bg-white`}
+        >
+          {viewMode === 'parks' ? (
+            <RealParkInspector
+              parkMeta={selectedPark}
+              dataset={selectedDataset}
+              selectedBuilding={selectedOsmBuilding}
+              onSelectBuilding={(bld) => setSelectedOsmBuildingId(bld ? bld.id : null)}
+              onOpenFlagshipCampus={handleOpenFlagshipCampus}
+            />
+          ) : (
+            <BuildingInspector campus={selectedCampus} />
+          )}
+        </aside>
+      </main>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="Mobile navigation"
+        className="flex h-14 shrink-0 items-center justify-around border-t border-slate-200 bg-white lg:hidden"
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setMobileGuideOpen(false);
+            setMobileTab('3d');
+          }}
+          className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium cursor-pointer ${
+            !mobileGuideOpen && mobileTab === '3d'
+              ? 'text-slate-900 font-semibold'
+              : 'text-slate-500'
+          }`}
+        >
+          <MapIcon className="h-4 w-4" aria-hidden="true" />
+          <span>{viewMode === 'parks' ? '3D Map' : '3D Model'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setMobileGuideOpen(true);
+          }}
+          className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium cursor-pointer ${
+            mobileGuideOpen ? 'text-slate-900 font-semibold' : 'text-slate-500'
+          }`}
+        >
+          <Building2 className="h-4 w-4" aria-hidden="true" />
+          <span>Details</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setMobileGuideOpen(false);
+            setMobileTab('list');
+          }}
+          className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium cursor-pointer ${
+            !mobileGuideOpen && mobileTab === 'list'
+              ? 'text-slate-900 font-semibold'
+              : 'text-slate-500'
+          }`}
+        >
+          <List className="h-4 w-4" aria-hidden="true" />
+          <span>Parks</span>
+        </button>
+      </nav>
+    </div>
+  );
+}
