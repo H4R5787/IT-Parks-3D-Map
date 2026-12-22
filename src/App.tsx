@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Box,
   Building2,
   ExternalLink,
   List,
+  Loader2,
   Map as MapIcon,
   PanelRightClose,
   PanelRightOpen,
@@ -11,17 +12,22 @@ import {
   Search,
 } from 'lucide-react';
 import { CAMPUSES, CITY_HUBS, COMPANY_LIST } from './data/campuses';
-import { OSM_PARK_DATA, REAL_IT_PARKS, type VerifiedParkMeta } from './data/osmParks';
+import {
+  getCachedParkDataset,
+  getParkOsmStats,
+  loadParkDataset,
+  REAL_IT_PARKS,
+  type VerifiedParkMeta,
+} from './data/osmParks';
 import type {
   Campus,
   CompanyId,
   MobileTab,
   WorkspaceLayout,
 } from './types/campus';
-import type { OsmBuildingProps } from './types/osmPark';
+import type { OsmBuildingProps, OsmParkDataset } from './types/osmPark';
 import { buildGoogleMapsUrl, filterCampuses } from './utils/campusUtils';
-import { CampusMap } from './components/CampusMap';
-import { Campus3DViewer } from './components/Campus3DViewer';
+import { CampusExplodedWorkspace } from './components/CampusExplodedWorkspace';
 import { BuildingInspector } from './components/BuildingInspector';
 import { RealMap3DPark } from './components/RealMap3DPark';
 import { RealParkInspector } from './components/RealParkInspector';
@@ -29,7 +35,12 @@ import { OsmBuilding3DStudio } from './components/OsmBuilding3DStudio';
 
 type AppViewMode = 'parks' | 'buildings';
 
-const PARK_CITIES = Array.from(new Set(REAL_IT_PARKS.map((p) => p.city)));
+const PARK_STATES = Array.from(
+  REAL_IT_PARKS.reduce((acc, p) => {
+    acc.set(p.state, (acc.get(p.state) ?? 0) + 1);
+    return acc;
+  }, new Map<string, number>()).entries()
+).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 
 export default function App() {
   const [viewMode, setViewMode] = useState<AppViewMode>('parks');
@@ -39,7 +50,13 @@ export default function App() {
   const [selectedOsmBuildingId, setSelectedOsmBuildingId] = useState<string | null>(null);
   const [inspectingOsmBuildingId, setInspectingOsmBuildingId] = useState<string | null>(null);
   const [parkSearchQuery, setParkSearchQuery] = useState<string>('');
+  const [parkStateFilter, setParkStateFilter] = useState<string>('All');
   const [parkCityFilter, setParkCityFilter] = useState<string>('All');
+  const [loadedDataset, setLoadedDataset] = useState<{ id: string; data: OsmParkDataset } | null>(() => {
+    const initial = getCachedParkDataset(REAL_IT_PARKS[0].id);
+    return initial ? { id: REAL_IT_PARKS[0].id, data: initial } : null;
+  });
+  const [parkLoadError, setParkLoadError] = useState<string | null>(null);
 
   // Single-Building Exploded Studio state
   const [selectedId, setSelectedId] = useState<string>(CAMPUSES[0].id);
@@ -59,12 +76,21 @@ export default function App() {
     nonce: number;
   } | null>(null);
 
+  const availableParkCities = useMemo(() => {
+    const source =
+      parkStateFilter === 'All'
+        ? REAL_IT_PARKS
+        : REAL_IT_PARKS.filter((p) => p.state === parkStateFilter);
+    return Array.from(new Set(source.map((p) => p.city))).sort((a, b) => a.localeCompare(b));
+  }, [parkStateFilter]);
+
   const filteredParks = useMemo(() => {
     const q = parkSearchQuery.trim().toLowerCase();
     return REAL_IT_PARKS.filter((park) => {
+      if (parkStateFilter !== 'All' && park.state !== parkStateFilter) return false;
       if (parkCityFilter !== 'All' && park.city !== parkCityFilter) return false;
       if (!q) return true;
-      const ds = OSM_PARK_DATA[park.id];
+      const ds = getCachedParkDataset(park.id);
       const bldgNames = ds
         ? ds.buildings.features
             .filter((f) => f.properties.isCore)
@@ -74,6 +100,7 @@ export default function App() {
       const haystack = [
         park.name,
         park.shortName,
+        park.state,
         park.city,
         park.area,
         park.address,
@@ -84,7 +111,7 @@ export default function App() {
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [parkCityFilter, parkSearchQuery]);
+  }, [parkStateFilter, parkCityFilter, parkSearchQuery]);
 
   const selectedPark: VerifiedParkMeta = useMemo(() => {
     const direct = REAL_IT_PARKS.find((p) => p.id === selectedParkId);
@@ -92,10 +119,39 @@ export default function App() {
     return filteredParks[0] ?? REAL_IT_PARKS[0];
   }, [selectedParkId, filteredParks]);
 
-  const selectedDataset = OSM_PARK_DATA[selectedPark.id];
+  useEffect(() => {
+    const cached = getCachedParkDataset(selectedPark.id);
+    if (cached) {
+      setLoadedDataset({ id: selectedPark.id, data: cached });
+      setParkLoadError(null);
+      return;
+    }
+    let cancelled = false;
+    setParkLoadError(null);
+    loadParkDataset(selectedPark.id)
+      .then((data) => {
+        if (!cancelled) {
+          setLoadedDataset({ id: selectedPark.id, data });
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setParkLoadError(err instanceof Error ? err.message : 'Unable to load park map data');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedPark.id]);
+
+  const selectedDataset =
+    loadedDataset && loadedDataset.id === selectedPark.id
+      ? loadedDataset.data
+      : getCachedParkDataset(selectedPark.id);
+  const isParkLoading = !selectedDataset && !parkLoadError;
 
   const selectedOsmBuildingFeature = useMemo(() => {
-    if (!selectedOsmBuildingId) return null;
+    if (!selectedOsmBuildingId || !selectedDataset) return null;
     return (
       selectedDataset.buildings.features.find(
         (f) => f.properties.id === selectedOsmBuildingId
@@ -106,7 +162,7 @@ export default function App() {
   const selectedOsmBuilding: OsmBuildingProps | null = selectedOsmBuildingFeature?.properties ?? null;
 
   const inspectingOsmBuildingFeature = useMemo(() => {
-    if (!inspectingOsmBuildingId) return null;
+    if (!inspectingOsmBuildingId || !selectedDataset) return null;
     return (
       selectedDataset.buildings.features.find(
         (f) => f.properties.id === inspectingOsmBuildingId
@@ -169,7 +225,18 @@ export default function App() {
     }
   };
 
+  const handleStateFilterChange = (nextState: string) => {
+    setParkStateFilter(nextState);
+    if (nextState !== 'All') {
+      const stillValid = REAL_IT_PARKS.some(
+        (p) => p.state === nextState && p.city === parkCityFilter
+      );
+      if (!stillValid) setParkCityFilter('All');
+    }
+  };
+
   const handleResetParkFilters = () => {
+    setParkStateFilter('All');
     setParkCityFilter('All');
     setParkSearchQuery('');
   };
@@ -182,7 +249,8 @@ export default function App() {
     setFocusHub({ lat: india.lat, lng: india.lng, zoom: india.zoom, nonce: Date.now() });
   };
 
-  const hasActiveParkFilters = parkCityFilter !== 'All' || parkSearchQuery.trim() !== '';
+  const hasActiveParkFilters =
+    parkStateFilter !== 'All' || parkCityFilter !== 'All' || parkSearchQuery.trim() !== '';
   const hasActiveFilters =
     companyFilter !== 'All' || cityFilter !== 'All' || searchQuery.trim() !== '';
 
@@ -322,32 +390,48 @@ export default function App() {
                   />
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="space-y-1.5">
                   <select
-                    value={parkCityFilter}
-                    onChange={(e) => setParkCityFilter(e.target.value)}
-                    aria-label="Filter IT parks by city"
-                    className="flex-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:border-slate-400 focus:outline-none"
+                    value={parkStateFilter}
+                    onChange={(e) => handleStateFilterChange(e.target.value)}
+                    aria-label="Filter IT parks by state"
+                    className="w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:border-slate-400 focus:outline-none"
                   >
-                    <option value="All">All cities</option>
-                    {PARK_CITIES.map((city) => (
-                      <option key={city} value={city}>
-                        {city}
+                    <option value="All">All states &amp; UTs ({PARK_STATES.length})</option>
+                    {PARK_STATES.map(([state, count]) => (
+                      <option key={state} value={state}>
+                        {state} ({count})
                       </option>
                     ))}
                   </select>
 
-                  {hasActiveParkFilters && (
-                    <button
-                      type="button"
-                      onClick={handleResetParkFilters}
-                      aria-label="Reset IT park filters"
-                      className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer whitespace-nowrap"
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={parkCityFilter}
+                      onChange={(e) => setParkCityFilter(e.target.value)}
+                      aria-label="Filter IT parks by city"
+                      className="flex-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:border-slate-400 focus:outline-none"
                     >
-                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                      Reset
-                    </button>
-                  )}
+                      <option value="All">All cities</option>
+                      {availableParkCities.map((city) => (
+                        <option key={city} value={city}>
+                          {city}
+                        </option>
+                      ))}
+                    </select>
+
+                    {hasActiveParkFilters && (
+                      <button
+                        type="button"
+                        onClick={handleResetParkFilters}
+                        aria-label="Reset IT park filters"
+                        className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer whitespace-nowrap"
+                      >
+                        <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                        Reset
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -358,7 +442,7 @@ export default function App() {
                   </span>{' '}
                   {filteredParks.length === 1 ? 'IT park' : 'IT parks'}
                 </span>
-                <span>Exact OSM footprints</span>
+                <span>{PARK_STATES.length} states &amp; UTs</span>
               </div>
 
               <div className="min-h-0 flex-1 overflow-y-auto studio-scroll divide-y divide-slate-100">
@@ -378,11 +462,7 @@ export default function App() {
                 ) : (
                   filteredParks.map((park) => {
                     const isSelected = park.id === selectedPark.id;
-                    const ds = OSM_PARK_DATA[park.id];
-                    const totalBld = ds ? ds.buildings.features.length : 0;
-                    const namedBld = ds
-                      ? ds.buildings.features.filter((f) => f.properties.isCore).length
-                      : 0;
+                    const stats = getParkOsmStats(park.id);
                     return (
                       <button
                         key={park.id}
@@ -398,11 +478,11 @@ export default function App() {
                             {park.shortName}
                           </span>
                           <span className="shrink-0 font-mono-tabular text-[10.5px] font-medium text-slate-600">
-                            {namedBld} named
+                            {stats.buildings > 0 ? `${stats.named} named` : 'Satellite'}
                           </span>
                         </div>
                         <div className="truncate text-[11px] text-slate-500">
-                          {park.city} · {totalBld} mapped buildings
+                          {park.city}, {park.state} · {stats.buildings > 0 ? `${stats.buildings} blds` : `${stats.roads} roads`}
                         </div>
                         <div className="mt-0.5 truncate text-[10.5px] text-slate-400">
                           {park.verifiedCompanies.slice(0, 4).join(', ')}
@@ -573,7 +653,17 @@ export default function App() {
         >
           {viewMode === 'parks' ? (
             <div className="flex h-full w-full min-h-0 flex-1">
-              {inspectingOsmBuildingFeature ? (
+              {isParkLoading ? (
+                <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-slate-900 text-slate-200">
+                  <Loader2 className="h-6 w-6 animate-spin text-sky-400" aria-hidden="true" />
+                  <p className="text-xs font-medium">Loading {selectedPark.shortName} 3D map…</p>
+                </div>
+              ) : parkLoadError || !selectedDataset ? (
+                <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-slate-100 p-6 text-center">
+                  <p className="text-sm font-semibold text-slate-900">Could not load {selectedPark.shortName}</p>
+                  <p className="text-xs text-slate-600">{parkLoadError || 'Dataset unavailable.'}</p>
+                </div>
+              ) : inspectingOsmBuildingFeature ? (
                 <OsmBuilding3DStudio
                   feature={inspectingOsmBuildingFeature}
                   parkMeta={selectedPark}
@@ -597,46 +687,14 @@ export default function App() {
               )}
             </div>
           ) : (
-            <div className="relative flex min-h-0 flex-1 flex-col">
-              <div
-                className={`${
-                  mobileTab === '3d' ? 'flex' : 'hidden lg:flex'
-                } ${
-                  layout === 'map'
-                    ? 'lg:hidden'
-                    : layout === 'studio'
-                    ? 'h-full flex-1'
-                    : 'h-full lg:h-[58%] lg:border-b lg:border-slate-200'
-                } min-h-[260px] w-full flex-col`}
-              >
-                <Campus3DViewer
-                  campus={selectedCampus}
-                  isExpanded={layout === 'studio'}
-                  onToggleExpand={() =>
-                    setLayout((prev) => (prev === 'studio' ? 'split' : 'studio'))
-                  }
-                />
-              </div>
-
-              <div
-                className={`${
-                  mobileTab === 'map' ? 'flex' : 'hidden lg:flex'
-                } ${
-                  layout === 'studio'
-                    ? 'lg:hidden'
-                    : layout === 'map'
-                    ? 'h-full flex-1'
-                    : 'h-full lg:h-[42%]'
-                } min-h-[240px] w-full flex-col`}
-              >
-                <CampusMap
-                  campuses={filteredCampuses.length > 0 ? filteredCampuses : [selectedCampus]}
-                  selectedCampus={selectedCampus}
-                  onSelectCampus={handleSelectCampus}
-                  focusHub={focusHub}
-                />
-              </div>
-            </div>
+            <CampusExplodedWorkspace
+              campus={selectedCampus}
+              layout={layout}
+              mobileTab={mobileTab}
+              onToggleExpand={() =>
+                setLayout((prev) => (prev === 'studio' ? 'split' : 'studio'))
+              }
+            />
           )}
         </div>
 
@@ -652,17 +710,23 @@ export default function App() {
           } min-h-0 shrink-0 flex-col border-l border-slate-200 bg-white`}
         >
           {viewMode === 'parks' ? (
-            <RealParkInspector
-              parkMeta={selectedPark}
-              dataset={selectedDataset}
-              selectedBuilding={selectedOsmBuilding}
-              onSelectBuilding={(bld) => {
-                setSelectedOsmBuildingId(bld ? bld.id : null);
-                if (!bld) setInspectingOsmBuildingId(null);
-              }}
-              onOpenBuildingInterior={handleOpenBuildingInterior}
-              onOpenFlagshipCampus={handleOpenFlagshipCampus}
-            />
+            selectedDataset ? (
+              <RealParkInspector
+                parkMeta={selectedPark}
+                dataset={selectedDataset}
+                selectedBuilding={selectedOsmBuilding}
+                onSelectBuilding={(bld) => {
+                  setSelectedOsmBuildingId(bld ? bld.id : null);
+                  if (!bld) setInspectingOsmBuildingId(null);
+                }}
+                onOpenBuildingInterior={handleOpenBuildingInterior}
+                onOpenFlagshipCampus={handleOpenFlagshipCampus}
+              />
+            ) : (
+              <div className="flex h-full items-center justify-center p-6 text-xs text-slate-500">
+                Loading park details…
+              </div>
+            )
           ) : (
             <BuildingInspector campus={selectedCampus} />
           )}

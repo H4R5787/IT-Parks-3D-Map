@@ -43,6 +43,10 @@ const ALL_FACADE_ARCHETYPES: FacadeArchetype[] = [
   'itpl_sez_silver',
   'itpl_vivanta',
   'itpl_retail',
+  'red_sandstone',
+  'google_emerald',
+  'amazon_slate',
+  'oracle_charcoal',
 ];
 
 function pickArchetype(feat: OsmBuildingFeature): FacadeArchetype {
@@ -284,6 +288,10 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
       itpl_sez_silver: createArchitecturalFacade('itpl_sez_silver', maxAnisotropy, 101),
       itpl_vivanta: createArchitecturalFacade('itpl_vivanta', maxAnisotropy, 113),
       itpl_retail: createArchitecturalFacade('itpl_retail', maxAnisotropy, 127),
+      red_sandstone: createArchitecturalFacade('red_sandstone', maxAnisotropy, 139),
+      google_emerald: createArchitecturalFacade('google_emerald', maxAnisotropy, 151),
+      amazon_slate: createArchitecturalFacade('amazon_slate', maxAnisotropy, 163),
+      oracle_charcoal: createArchitecturalFacade('oracle_charcoal', maxAnisotropy, 179),
     };
     this.floorTex = createInteriorFloorTexture(maxAnisotropy);
     this.roofTex = createRoofMembraneTexture(maxAnisotropy);
@@ -441,6 +449,10 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
       itpl_sez_silver: [],
       itpl_vivanta: [],
       itpl_retail: [],
+      red_sandstone: [],
+      google_emerald: [],
+      amazon_slate: [],
+      oracle_charcoal: [],
     };
     const trimBucket: THREE.BufferGeometry[] = [];
     const roofBucket: THREE.BufferGeometry[] = [];

@@ -18,7 +18,11 @@ export type FacadeArchetype =
   | 'itpl_victor'
   | 'itpl_sez_silver'
   | 'itpl_vivanta'
-  | 'itpl_retail';
+  | 'itpl_retail'
+  | 'red_sandstone'
+  | 'google_emerald'
+  | 'amazon_slate'
+  | 'oracle_charcoal';
 
 function hash2d(x: number, y: number, seed: number): number {
   const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453123;
@@ -177,6 +181,58 @@ export function createArchitecturalFacade(
       rows: 1,
       spandrelRatio: 0.14,
       glassAlpha: 0.46,
+    },
+    red_sandstone: {
+      glassTop: '#8aaec2',
+      glassMid: '#486d80',
+      glassBot: '#29404d',
+      spandrel: '#b35c44',
+      mullion: '#8f4632',
+      interiorWall: '#f0dfd4',
+      interiorCeil: '#f9f2ec',
+      cols: 5,
+      rows: 2,
+      spandrelRatio: 0.38,
+      glassAlpha: 0.72,
+    },
+    google_emerald: {
+      glassTop: '#b7ddd6',
+      glassMid: '#4e9183',
+      glassBot: '#2c5b53',
+      spandrel: '#eef2f3',
+      mullion: '#9eb2b0',
+      interiorWall: '#edf4f2',
+      interiorCeil: '#f7fbfa',
+      cols: 6,
+      rows: 2,
+      spandrelRatio: 0.24,
+      glassAlpha: 0.74,
+    },
+    amazon_slate: {
+      glassTop: '#9fb4c7',
+      glassMid: '#49647c',
+      glassBot: '#283847',
+      spandrel: '#cfd6dc',
+      mullion: '#7d8a96',
+      interiorWall: '#e6ebf0',
+      interiorCeil: '#f5f7f9',
+      cols: 6,
+      rows: 2,
+      spandrelRatio: 0.28,
+      glassAlpha: 0.78,
+    },
+    oracle_charcoal: {
+      glassTop: '#9bb1c9',
+      glassMid: '#3c5a78',
+      glassBot: '#23364a',
+      spandrel: '#e2e6eb',
+      mullion: '#6d7a87',
+      interiorWall: '#e5ebf2',
+      interiorCeil: '#f4f7fa',
+      cols: 6,
+      rows: 2,
+      spandrelRatio: 0.26,
+      glassAlpha: 0.78,
     },
   }[archetype];
 
@@ -438,6 +494,10 @@ export function pickBuildingFacadeArchetype(props: {
   ) {
     return 'itpl_sez_silver';
   }
+  if (n.includes('garima') || (props.color && /b35c44|c97a5e/i.test(props.color))) return 'red_sandstone';
+  if (n.includes('ananta') || n.includes('google') || n.includes('divyasree omega')) return 'google_emerald';
+  if (n.includes('amazon') || n.includes('hyd13')) return 'amazon_slate';
+  if (n.includes('oracle') || n.includes('elnath') || n.includes('electra')) return 'oracle_charcoal';
   if (props.btype === 'retail' || n.includes('mall') || n.includes('concourse')) return 'retail_glass';
   if (props.btype === 'hotel' || n.includes('taj') || n.includes('den') || n.includes('hilton')) return 'office_stone';
   if (props.btype === 'residential' || props.btype === 'apartments' || props.btype === 'dormitory' || props.btype === 'house') {

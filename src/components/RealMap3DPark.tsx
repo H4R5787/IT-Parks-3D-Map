@@ -486,10 +486,12 @@ export const RealMap3DPark: React.FC<RealMap3DParkProps> = ({
     if (selectedBuildingId) {
       const found = dataset.buildings.features.find((f) => f.properties.id === selectedBuildingId);
       if (found) {
+        const maxSpan = Math.max(found.properties.widthM || 40, found.properties.depthM || 40);
+        const targetZoom = maxSpan >= 140 ? 16.0 : maxSpan >= 90 ? 16.5 : Math.max(17.2, dataset.zoom + 0.4);
         map.flyTo({
           center: [found.properties.cx, found.properties.cy],
-          zoom: Math.max(17.5, dataset.zoom + 0.8),
-          pitch: 62,
+          zoom: targetZoom,
+          pitch: 58,
           bearing: map.getBearing(),
           duration: 650,
         });

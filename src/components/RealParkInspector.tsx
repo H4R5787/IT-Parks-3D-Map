@@ -140,6 +140,8 @@ export const RealParkInspector: React.FC<RealParkInspectorProps> = ({
         {/* Heading */}
         <div>
           <p className="text-xs font-medium text-slate-500">
+            <span>{parkMeta.state}</span>
+            <span aria-hidden="true" className="mx-1.5">·</span>
             <span>{parkMeta.city}</span>
             <span aria-hidden="true" className="mx-1.5">·</span>
             <span>{parkMeta.area}</span>
@@ -151,6 +153,12 @@ export const RealParkInspector: React.FC<RealParkInspectorProps> = ({
             <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
             <span>{parkMeta.address}</span>
           </p>
+          {parkMeta.infrastructure && (
+            <p className="mt-2 rounded-md border border-slate-100 bg-slate-50 px-2.5 py-2 text-[11px] leading-relaxed text-slate-600">
+              <span className="font-semibold text-slate-800">Infrastructure: </span>
+              {parkMeta.infrastructure}
+            </p>
+          )}
         </div>
 
         {/* External Google Maps & Street View */}
@@ -463,6 +471,13 @@ export const RealParkInspector: React.FC<RealParkInspectorProps> = ({
                 })
               )}
             </div>
+
+            {!isItpl && totalBuildings < 15 && (
+              <div className="rounded-md border border-amber-200 bg-amber-50/70 p-2.5 text-[11px] leading-snug text-slate-700">
+                <span className="font-semibold text-slate-900">OSM coverage note: </span>
+                {parkMeta.dataNote}
+              </div>
+            )}
 
             {isItpl && (
               <div className="rounded-md border border-amber-200 bg-amber-50/70 p-2.5 text-[11px] text-slate-700">

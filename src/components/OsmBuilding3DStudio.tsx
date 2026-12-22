@@ -33,6 +33,8 @@ interface OsmBuilding3DStudioProps {
   onBackToMap: () => void;
   isExpanded?: boolean;
   onToggleExpand?: () => void;
+  hideBackButton?: boolean;
+  extraHeaderAction?: React.ReactNode;
 }
 
 const LIGHT_CFG: Record<
@@ -141,6 +143,8 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
   onBackToMap,
   isExpanded = false,
   onToggleExpand,
+  hideBackButton = false,
+  extraHeaderAction,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [viewMode, setViewMode] = useState<ExactBuildingViewMode>('cutaway');
@@ -557,7 +561,15 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
               aria-hidden="true"
             />
             <h2 className="truncate text-sm font-semibold tracking-tight whitespace-nowrap">
-              {props.name || 'Mapped Building'} · Exact 3D Interior
+              {Array.from(
+                new Set(
+                  (props.name || 'Mapped Building')
+                    .split(' · ')
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                )
+              ).join(' · ')}{' '}
+              · Exact 3D Interior
             </h2>
           </div>
           <p className={`mt-0.5 truncate text-[11px] font-mono-tabular ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
@@ -567,14 +579,18 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
 
         {/* Top-Right Studio Actions */}
         <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onBackToMap}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-slate-900 px-2.5 text-xs font-medium text-white shadow-md hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            Back to map
-          </button>
+          {extraHeaderAction}
+
+          {!hideBackButton && (
+            <button
+              type="button"
+              onClick={onBackToMap}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-slate-900 px-2.5 text-xs font-medium text-white shadow-md hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              Back to map
+            </button>
+          )}
 
           <button
             type="button"
