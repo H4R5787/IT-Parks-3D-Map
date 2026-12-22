@@ -110,3 +110,62 @@ test('formatCoordinates formats hemispheres cleanly', () => {
   assert.equal(formatCoordinates(12.8268, 80.2194), '12.8268° N, 80.2194° E');
   assert.equal(formatCoordinates(-33.8688, -118.2437), '33.8688° S, 118.2437° W');
 });
+
+test('filterCampuses supports newly added IT companies and cities', () => {
+  const expanded: Campus[] = [
+    ...sampleCampuses,
+    {
+      ...sampleCampuses[0],
+      id: 'tcs-garima-park',
+      name: 'TCS Garima Park — Gandhinagar',
+      company: 'TCS',
+      city: 'Gandhinagar',
+      archetype: 'courtyard_quad',
+      dimensions: { width: 130, depth: 108, height: 34, floors: 7, wings: 4, builtUpSqFt: 1120000 },
+    },
+    {
+      ...sampleCampuses[0],
+      id: 'amazon-hyd13',
+      name: 'Amazon HYD13 — Nanakramguda Hyderabad',
+      company: 'Amazon',
+      city: 'Hyderabad',
+      archetype: 'chamfered_tower',
+      dimensions: { width: 88, depth: 76, height: 86, floors: 15, wings: 1, builtUpSqFt: 1850000 },
+    },
+    {
+      ...sampleCampuses[0],
+      id: 'microsoft-hyderabad',
+      name: 'Microsoft IDC — Gachibowli Hyderabad',
+      company: 'Microsoft',
+      city: 'Hyderabad',
+      archetype: 'biophilic_terraces',
+      dimensions: { width: 132, depth: 86, height: 30, floors: 6, wings: 3, builtUpSqFt: 960000 },
+    },
+    {
+      ...sampleCampuses[0],
+      id: 'oracle-bengaluru',
+      name: 'Oracle Tech Hub — Prestige Tech Park',
+      company: 'Oracle',
+      city: 'Bengaluru',
+      archetype: 'diagrid_cantilever',
+      dimensions: { width: 112, depth: 78, height: 58, floors: 13, wings: 3, builtUpSqFt: 980000 },
+    },
+    {
+      ...sampleCampuses[0],
+      id: 'ltimindtree-powai',
+      name: 'LTIMindtree — Powai Mumbai',
+      company: 'LTIMindtree',
+      city: 'Mumbai',
+      archetype: 'twin_bridge',
+      dimensions: { width: 112, depth: 70, height: 50, floors: 11, wings: 2, builtUpSqFt: 820000 },
+    },
+  ];
+
+  assert.equal(filterCampuses(expanded, { company: 'Amazon', city: 'All', query: '' })[0]?.id, 'amazon-hyd13');
+  assert.equal(filterCampuses(expanded, { company: 'Microsoft', city: 'Hyderabad', query: '' })[0]?.id, 'microsoft-hyderabad');
+  assert.equal(filterCampuses(expanded, { company: 'Oracle', city: 'Bengaluru', query: '' })[0]?.id, 'oracle-bengaluru');
+  assert.equal(filterCampuses(expanded, { company: 'LTIMindtree', city: 'Mumbai', query: '' })[0]?.id, 'ltimindtree-powai');
+  assert.equal(filterCampuses(expanded, { company: 'TCS', city: 'Gandhinagar', query: '' })[0]?.id, 'tcs-garima-park');
+  assert.equal(estimateCampusStats(expanded[3]).formattedArea, '1.85M sq ft');
+  assert.ok(computeCameraDistanceForBuilding(88, 76, 86) > computeCameraDistanceForBuilding(88, 76, 30));
+});

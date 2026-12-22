@@ -45,16 +45,16 @@ export const REAL_IT_PARKS: VerifiedParkMeta[] = [
       'CapitaLand’s flagship 69-acre Whitefield tech park rendered directly over real satellite imagery using exact OpenStreetMap building footprints, floor heights, internal roads, walkways, Park Square Mall, Vivanta Bengaluru, and Pattandur Agrahara Metro Station.',
     verifiedCompanies: [
       'TCS',
-      'HCLTech',
       'Applied Materials',
-      'Société Générale',
-      'ExxonMobil',
+      'HCLTech',
       'Mu Sigma',
-      'NTT Cloud',
       'Conduent',
+      'Société Générale',
+      'ExxonMobil (Inventor)',
+      'Sabre (Navigator)',
     ],
     dataNote:
-      'Footprints & street geometry from OpenStreetMap; block names and verified tenant references from CapitaLand, Wikipedia & OSM. Google & Wipro offices appear in nearby Whitefield outside core ITPL blocks.',
+      'Footprints & street geometry from OpenStreetMap; floor configs & NLA from CapitaLand; tenant floors verified via company sites & Zaubacorp (2026-12-22). Google & Wipro offices appear in nearby Whitefield outside core ITPL blocks.',
   },
   {
     id: 'manyata-bangalore',
@@ -115,10 +115,10 @@ export const REAL_IT_PARKS: VerifiedParkMeta[] = [
     lng: 73.6908,
     brandColor: '#b45309',
     description:
-      'Real-footprint 3D map of Hinjewadi Phase III in western Pune featuring actual campus blocks, Rajgad, Tower 2, Bharati Bazaar, food court, and hillside access roads.',
+      'Real-footprint 3D map of Hinjewadi Phase III in western Pune featuring TCS Sahyadri Park 2, Rajgad, Tower 2, Maan & Maan MIDC Metro stations, Bharati Bazaar, and the surrounding 20–36 floor Phase III high-rise skyline.',
     verifiedCompanies: ['Tech Mahindra', 'Infosys', 'TCS', 'Wipro', 'Capgemini', 'Cognizant'],
     dataNote:
-      'Footprints, building names, and road network sourced directly from OpenStreetMap.',
+      'Footprints & street geometry from OpenStreetMap; TCS Sahyadri Park height (up to 9 storeys) from public project filings. Where OSM lacked building:levels tags (defaulting towers to 3 floors), Hinjawadi Phase III residential high-rises and corporate blocks use clearly labeled estimated heights (20–36 fl; broader Hinjawadi reaches 32–43 fl).',
   },
   {
     id: 'sipcot-siruseri-chennai',

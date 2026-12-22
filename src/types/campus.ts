@@ -8,7 +8,11 @@ export type CompanyId =
   | 'IBM'
   | 'Google'
   | 'Cognizant'
-  | 'Capgemini';
+  | 'Capgemini'
+  | 'Microsoft'
+  | 'Amazon'
+  | 'Oracle'
+  | 'LTIMindtree';
 
 export type BuildingArchetype =
   | 'butterfly'

@@ -16,9 +16,11 @@ import type { LightingPreset } from '../types/campus';
 import type { OsmBuildingProps, OsmParkDataset } from '../types/osmPark';
 import type { VerifiedParkMeta } from '../data/osmParks';
 import {
-  buildPersonPolygon,
+  MapBuildingsCustomLayer,
+  type MapFacadeMode,
+} from '../three/mapBuildingsLayer';
+import {
   buildRoadPaths,
-  buildVehiclePolygon,
   createInitialMapTraffic,
   stepMapTraffic,
   type MapPedestrian,
@@ -37,6 +39,7 @@ interface RealMap3DParkProps {
   dataset: OsmParkDataset;
   selectedBuildingId: string | null;
   onSelectBuilding: (building: OsmBuildingProps | null) => void;
+  onOpenBuildingInterior?: (building: OsmBuildingProps) => void;
   isExpanded?: boolean;
   onToggleExpand?: () => void;
 }
@@ -62,46 +65,6 @@ const BASEMAP_URLS: Record<RealBasemap, { tiles: string[]; attribution: string; 
   },
 };
 
-function makeEmptyFC() {
-  return { type: 'FeatureCollection' as const, features: [] };
-}
-
-function buildTrafficFC(vehicles: MapVehicle[], refLat: number) {
-  return {
-    type: 'FeatureCollection' as const,
-    features: vehicles.map((v) => ({
-      type: 'Feature' as const,
-      properties: {
-        color: v.color,
-        height: v.isBus ? 3.2 : 1.7,
-        base: 0.25,
-      },
-      geometry: {
-        type: 'Polygon' as const,
-        coordinates: [buildVehiclePolygon(v, refLat)],
-      },
-    })),
-  };
-}
-
-function buildPeopleFC(peds: MapPedestrian[], refLat: number) {
-  return {
-    type: 'FeatureCollection' as const,
-    features: peds.map((p) => ({
-      type: 'Feature' as const,
-      properties: {
-        color: p.color,
-        height: 2.1,
-        base: 0.15,
-      },
-      geometry: {
-        type: 'Polygon' as const,
-        coordinates: [buildPersonPolygon(p, refLat)],
-      },
-    })),
-  };
-}
-
 function createStyle(basemap: RealBasemap, dataset: OsmParkDataset): maplibregl.StyleSpecification {
   const bcfg = BASEMAP_URLS[basemap];
   return {
@@ -118,8 +81,6 @@ function createStyle(basemap: RealBasemap, dataset: OsmParkDataset): maplibregl.
       roads: { type: 'geojson', data: dataset.roads },
       walkways: { type: 'geojson', data: dataset.walkways },
       buildings: { type: 'geojson', data: dataset.buildings },
-      vehicles: { type: 'geojson', data: makeEmptyFC() },
-      people: { type: 'geojson', data: makeEmptyFC() },
     },
     layers: [
       {
@@ -182,45 +143,6 @@ function createStyle(basemap: RealBasemap, dataset: OsmParkDataset): maplibregl.
           'line-width': ['case', ['==', ['get', 'id'], ''], 3, 0],
         },
       },
-      {
-        id: 'buildings-3d',
-        type: 'fill-extrusion',
-        source: 'buildings',
-        paint: {
-          'fill-extrusion-color': ['get', 'color'],
-          'fill-extrusion-height': ['get', 'height'],
-          'fill-extrusion-base': ['get', 'base'],
-          'fill-extrusion-opacity': [
-            'case',
-            ['get', 'isCore'],
-            0.88,
-            0.62,
-          ],
-          'fill-extrusion-vertical-gradient': true,
-        },
-      },
-      {
-        id: 'vehicles-3d',
-        type: 'fill-extrusion',
-        source: 'vehicles',
-        paint: {
-          'fill-extrusion-color': ['get', 'color'],
-          'fill-extrusion-height': ['get', 'height'],
-          'fill-extrusion-base': ['get', 'base'],
-          'fill-extrusion-opacity': 0.98,
-        },
-      },
-      {
-        id: 'people-3d',
-        type: 'fill-extrusion',
-        source: 'people',
-        paint: {
-          'fill-extrusion-color': ['get', 'color'],
-          'fill-extrusion-height': ['get', 'height'],
-          'fill-extrusion-base': ['get', 'base'],
-          'fill-extrusion-opacity': 0.98,
-        },
-      },
     ],
   };
 }
@@ -230,15 +152,18 @@ export const RealMap3DPark: React.FC<RealMap3DParkProps> = ({
   dataset,
   selectedBuildingId,
   onSelectBuilding,
+  onOpenBuildingInterior,
   isExpanded = false,
   onToggleExpand,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const customLayerRef = useRef<MapBuildingsCustomLayer | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
 
   const [basemap, setBasemap] = useState<RealBasemap>('satellite');
   const [lighting, setLighting] = useState<LightingPreset>('daylight');
+  const [facadeMode, setFacadeMode] = useState<MapFacadeMode>('glass');
   const [playing, setPlaying] = useState<boolean>(true);
   const [speed, setSpeed] = useState<number>(1);
   const [camPreset, setCamPreset] = useState<MapCameraPreset>('aerial3d');
@@ -252,6 +177,8 @@ export const RealMap3DPark: React.FC<RealMap3DParkProps> = ({
   selectedIdRef.current = selectedBuildingId;
   const onSelectRef = useRef(onSelectBuilding);
   onSelectRef.current = onSelectBuilding;
+  const onOpenInteriorRef = useRef(onOpenBuildingInterior);
+  onOpenInteriorRef.current = onOpenBuildingInterior;
   const datasetRef = useRef(dataset);
   datasetRef.current = dataset;
 
@@ -264,22 +191,8 @@ export const RealMap3DPark: React.FC<RealMap3DParkProps> = ({
   }>({ roads: [], walks: [], vehicles: [], peds: [], refLat: dataset.center[1] });
 
   const applySelectionPaint = (map: maplibregl.Map, activeId: string | null) => {
-    if (!map.getLayer('buildings-3d')) return;
     const idVal = activeId ?? '';
-    map.setPaintProperty('buildings-3d', 'fill-extrusion-color', [
-      'case',
-      ['==', ['get', 'id'], idVal],
-      '#38bdf8',
-      ['get', 'color'],
-    ]);
-    map.setPaintProperty('buildings-3d', 'fill-extrusion-opacity', [
-      'case',
-      ['==', ['get', 'id'], idVal],
-      0.96,
-      ['get', 'isCore'],
-      0.88,
-      0.58,
-    ]);
+    customLayerRef.current?.setSelectedId(activeId);
     if (map.getLayer('buildings-footprint-outline')) {
       map.setPaintProperty('buildings-footprint-outline', 'line-width', [
         'case',
@@ -315,7 +228,7 @@ export const RealMap3DPark: React.FC<RealMap3DParkProps> = ({
       map.setPaintProperty(
         'roads-casing',
         'line-color',
-        preset === 'night' ? 'rgba(56,189,248,0.42)' : 'rgba(15,23,42,0.48)'
+        preset === 'night' ? 'rgba(56,189,248,0.24)' : 'rgba(15,23,42,0.48)'
       );
     }
     map.setLight({
@@ -324,6 +237,7 @@ export const RealMap3DPark: React.FC<RealMap3DParkProps> = ({
       intensity: lightInt,
       position: preset === 'golden' ? [1.6, 230, 58] : [1.3, 210, 35],
     });
+    customLayerRef.current?.applyLighting(preset);
   };
 
   const syncLabels = (map: maplibregl.Map, ds: OsmParkDataset) => {
@@ -342,7 +256,10 @@ export const RealMap3DPark: React.FC<RealMap3DParkProps> = ({
         .replace('The Den Bengaluru, LXR Hotels and Resorts', 'The Den Hotel')
         .replace('Vivanta Bengaluru (Whitefield)', 'Vivanta Taj')
         .replace('Pattandur Agrahara Metro', 'ITPL Metro')
-        .replace('Brigade Bhuwalka Icon', 'Brigade Icon');
+        .replace('Brigade Bhuwalka Icon', 'Brigade Icon')
+        .replace('Hilton Garden Inn Bengaluru Embassy Manyata Business Park', 'Hilton Garden Inn')
+        .replace('Hilton Bengaluru Embassy Manyata Business Park', 'Hilton Manyata')
+        .replace('Manyata Convention Centre', 'Convention Ctr');
       const offset: [number, number] =
         p.name === 'Innovator'
           ? [-18, -14]
@@ -366,9 +283,9 @@ export const RealMap3DPark: React.FC<RealMap3DParkProps> = ({
 
   const resetTrafficForDataset = (ds: OsmParkDataset) => {
     const refLat = ds.center[1];
-    const roads = buildRoadPaths(ds.roads.features, refLat, 40);
-    const walks = buildRoadPaths(ds.walkways.features, refLat, 20);
-    const { vehicles, pedestrians } = createInitialMapTraffic(roads, walks, refLat, 42, 64, 108);
+    const roads = buildRoadPaths(ds.roads.features, refLat, 40).sort((a, b) => b.totalM - a.totalM);
+    const walks = buildRoadPaths(ds.walkways.features, refLat, 20).sort((a, b) => b.totalM - a.totalM);
+    const { vehicles, pedestrians } = createInitialMapTraffic(roads, walks, refLat, 92, 120, 108);
     simRef.current = { roads, walks, vehicles, peds: pedestrians, refLat };
   };
 
@@ -394,33 +311,43 @@ export const RealMap3DPark: React.FC<RealMap3DParkProps> = ({
     mapRef.current = map;
 
     const bindInteractions = () => {
-      map.on('click', 'buildings-3d', (e: maplibregl.MapLayerMouseEvent) => {
-        const feat = e.features?.[0];
-        if (!feat) return;
-        const fid = String(feat.properties?.id ?? '');
-        const full = datasetRef.current.buildings.features.find((b) => b.properties.id === fid);
-        if (full) {
-          onSelectRef.current(full.properties);
+      map.on('click', (e: maplibregl.MapMouseEvent) => {
+        const layer = customLayerRef.current;
+        if (!layer) return;
+        const canvas = map.getCanvas();
+        const hit = layer.pickBuildingAtPoint(e.point.x, e.point.y, canvas.clientWidth, canvas.clientHeight);
+        if (hit) {
+          onSelectRef.current(hit.properties);
         }
       });
-      map.on('mouseenter', 'buildings-3d', () => {
-        map.getCanvas().style.cursor = 'pointer';
+      map.on('dblclick', (e: maplibregl.MapMouseEvent) => {
+        const layer = customLayerRef.current;
+        if (!layer || !onOpenInteriorRef.current) return;
+        const canvas = map.getCanvas();
+        const hit = layer.pickBuildingAtPoint(e.point.x, e.point.y, canvas.clientWidth, canvas.clientHeight);
+        if (hit) {
+          e.preventDefault();
+          onSelectRef.current(hit.properties);
+          onOpenInteriorRef.current(hit.properties);
+        }
       });
-      map.on('mouseleave', 'buildings-3d', () => {
-        map.getCanvas().style.cursor = '';
+      map.on('mousemove', (e: maplibregl.MapMouseEvent) => {
+        const layer = customLayerRef.current;
+        if (!layer) return;
+        const canvas = map.getCanvas();
+        const hit = layer.pickBuildingAtPoint(e.point.x, e.point.y, canvas.clientWidth, canvas.clientHeight);
+        canvas.style.cursor = hit ? 'pointer' : '';
       });
     };
 
     const pushTrafficSources = () => {
-      const vSrc = map.getSource('vehicles') as maplibregl.GeoJSONSource | undefined;
-      const pSrc = map.getSource('people') as maplibregl.GeoJSONSource | undefined;
-      if (vSrc && pSrc) {
-        vSrc.setData(buildTrafficFC(simRef.current.vehicles, simRef.current.refLat));
-        pSrc.setData(buildPeopleFC(simRef.current.peds, simRef.current.refLat));
-      }
+      customLayerRef.current?.updateActors(simRef.current.vehicles, simRef.current.peds);
     };
 
     map.on('load', () => {
+      const bLayer = new MapBuildingsCustomLayer(datasetRef.current, lighting, facadeMode);
+      customLayerRef.current = bLayer;
+      map.addLayer(bLayer);
       bindInteractions();
       syncLabels(map, datasetRef.current);
       applySelectionPaint(map, selectedIdRef.current);
@@ -428,7 +355,7 @@ export const RealMap3DPark: React.FC<RealMap3DParkProps> = ({
       pushTrafficSources();
     });
 
-    // Throttled live movement loop (cars, buses & pedestrians moving smoothly on real roads)
+    // Smooth live movement loop (realistic 3D cars, taxis, buses, bikes & walking humans)
     let timer = 0;
     let disposed = false;
     let lastTs = performance.now();
@@ -449,9 +376,9 @@ export const RealMap3DPark: React.FC<RealMap3DParkProps> = ({
         );
         pushTrafficSources();
       }
-      timer = window.setTimeout(loop, 140);
+      timer = window.setTimeout(loop, 100);
     };
-    timer = window.setTimeout(loop, 220);
+    timer = window.setTimeout(loop, 180);
 
     const ro = new ResizeObserver(() => {
       map.resize();
@@ -464,6 +391,7 @@ export const RealMap3DPark: React.FC<RealMap3DParkProps> = ({
       ro.disconnect();
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
+      customLayerRef.current = null;
       map.remove();
       mapRef.current = null;
     };
@@ -523,15 +451,13 @@ export const RealMap3DPark: React.FC<RealMap3DParkProps> = ({
       const r = map.getSource('roads') as maplibregl.GeoJSONSource | undefined;
       const w = map.getSource('walkways') as maplibregl.GeoJSONSource | undefined;
       const b = map.getSource('buildings') as maplibregl.GeoJSONSource | undefined;
-      const v = map.getSource('vehicles') as maplibregl.GeoJSONSource | undefined;
-      const p = map.getSource('people') as maplibregl.GeoJSONSource | undefined;
       if (!b) return false;
       g?.setData(dataset.greens);
       r?.setData(dataset.roads);
       w?.setData(dataset.walkways);
       b.setData(dataset.buildings);
-      v?.setData(buildTrafficFC(simRef.current.vehicles, simRef.current.refLat));
-      p?.setData(buildPeopleFC(simRef.current.peds, simRef.current.refLat));
+      customLayerRef.current?.setDataset(dataset);
+      customLayerRef.current?.updateActors(simRef.current.vehicles, simRef.current.peds);
       syncLabels(map, dataset);
       applySelectionPaint(map, selectedIdRef.current);
       applyLightingToMap(map, lighting);
@@ -579,6 +505,11 @@ export const RealMap3DPark: React.FC<RealMap3DParkProps> = ({
     applyLightingToMap(map, lighting);
   }, [lighting]);
 
+  // Facade / interior visibility mode (Glass | Cutaway | X-Ray)
+  useEffect(() => {
+    customLayerRef.current?.applyFacadeMode(facadeMode);
+  }, [facadeMode]);
+
   const handleCamPreset = (preset: MapCameraPreset) => {
     setCamPreset(preset);
     const map = mapRef.current;
@@ -586,7 +517,9 @@ export const RealMap3DPark: React.FC<RealMap3DParkProps> = ({
     if (preset === 'top') {
       map.flyTo({ center: dataset.center, zoom: dataset.zoom + 0.1, pitch: 0, bearing: 0, duration: 550 });
     } else if (preset === 'street') {
-      map.flyTo({ center: dataset.center, zoom: 17.8, pitch: 72, bearing: dataset.bearing + 25, duration: 600 });
+      const streetCenter: [number, number] =
+        dataset.id === 'itpl-bangalore' ? [77.73742, 12.98445] : dataset.center;
+      map.flyTo({ center: streetCenter, zoom: 18.4, pitch: 66, bearing: 10, duration: 600 });
     } else if (preset === 'reset' || preset === 'aerial3d') {
       map.flyTo({ center: dataset.center, zoom: dataset.zoom, pitch: dataset.pitch, bearing: dataset.bearing, duration: 550 });
     }
@@ -617,7 +550,7 @@ export const RealMap3DPark: React.FC<RealMap3DParkProps> = ({
           {parkMeta.shortName} · Real Map 3D
         </h2>
         <p className={`mt-0.5 truncate text-[11px] font-mono-tabular ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
-          {dataset.buildings.features.length} real buildings ({namedCount} named) · {dataset.roads.features.length} roads
+          {dataset.buildings.features.length} real buildings ({namedCount} named) · {dataset.roads.features.length} roads · Simulated traffic
         </p>
       </div>
 
@@ -710,6 +643,29 @@ export const RealMap3DPark: React.FC<RealMap3DParkProps> = ({
                   }`}
                 >
                   {s}×
+                </button>
+              ))}
+            </div>
+
+            <span className="h-4 w-px shrink-0 bg-slate-700" aria-hidden="true" />
+
+            <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-slate-800 p-0.5" role="group" aria-label="Building interior visibility">
+              {(
+                [
+                  { id: 'glass', label: 'Glass' },
+                  { id: 'cutaway', label: 'Interior' },
+                  { id: 'xray', label: 'X-Ray' },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setFacadeMode(m.id)}
+                  className={`rounded px-1.5 py-1 text-[11px] font-medium cursor-pointer whitespace-nowrap ${
+                    facadeMode === m.id ? 'bg-sky-500 text-slate-950' : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {m.label}
                 </button>
               ))}
             </div>

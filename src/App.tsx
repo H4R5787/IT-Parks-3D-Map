@@ -25,6 +25,7 @@ import { Campus3DViewer } from './components/Campus3DViewer';
 import { BuildingInspector } from './components/BuildingInspector';
 import { RealMap3DPark } from './components/RealMap3DPark';
 import { RealParkInspector } from './components/RealParkInspector';
+import { OsmBuilding3DStudio } from './components/OsmBuilding3DStudio';
 
 type AppViewMode = 'parks' | 'buildings';
 
@@ -36,6 +37,7 @@ export default function App() {
   // Real-Map 3D IT Parks state (default: ITPL Whitefield Bangalore)
   const [selectedParkId, setSelectedParkId] = useState<string>(REAL_IT_PARKS[0].id);
   const [selectedOsmBuildingId, setSelectedOsmBuildingId] = useState<string | null>(null);
+  const [inspectingOsmBuildingId, setInspectingOsmBuildingId] = useState<string | null>(null);
   const [parkSearchQuery, setParkSearchQuery] = useState<string>('');
   const [parkCityFilter, setParkCityFilter] = useState<string>('All');
 
@@ -92,13 +94,25 @@ export default function App() {
 
   const selectedDataset = OSM_PARK_DATA[selectedPark.id];
 
-  const selectedOsmBuilding: OsmBuildingProps | null = useMemo(() => {
+  const selectedOsmBuildingFeature = useMemo(() => {
     if (!selectedOsmBuildingId) return null;
-    const found = selectedDataset.buildings.features.find(
-      (f) => f.properties.id === selectedOsmBuildingId
+    return (
+      selectedDataset.buildings.features.find(
+        (f) => f.properties.id === selectedOsmBuildingId
+      ) ?? null
     );
-    return found ? found.properties : null;
   }, [selectedDataset, selectedOsmBuildingId]);
+
+  const selectedOsmBuilding: OsmBuildingProps | null = selectedOsmBuildingFeature?.properties ?? null;
+
+  const inspectingOsmBuildingFeature = useMemo(() => {
+    if (!inspectingOsmBuildingId) return null;
+    return (
+      selectedDataset.buildings.features.find(
+        (f) => f.properties.id === inspectingOsmBuildingId
+      ) ?? null
+    );
+  }, [selectedDataset, inspectingOsmBuildingId]);
 
   const filteredCampuses = useMemo(
     () =>
@@ -119,9 +133,17 @@ export default function App() {
   const handleSelectPark = (parkId: string) => {
     setSelectedParkId(parkId);
     setSelectedOsmBuildingId(null);
+    setInspectingOsmBuildingId(null);
     if (window.innerWidth < 1024 && mobileTab === 'list') {
       setMobileTab('3d');
     }
+  };
+
+  const handleOpenBuildingInterior = (bld: OsmBuildingProps) => {
+    setSelectedOsmBuildingId(bld.id);
+    setInspectingOsmBuildingId(bld.id);
+    setMobileGuideOpen(false);
+    setMobileTab('3d');
   };
 
   const handleSelectCampus = (campus: Campus) => {
@@ -401,7 +423,7 @@ export default function App() {
                   className="flex w-full items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-100 cursor-pointer"
                 >
                   <Box className="h-3.5 w-3.5" aria-hidden="true" />
-                  Exploded single buildings (16)
+                  Exploded single buildings ({CAMPUSES.length})
                 </button>
               </div>
             </>
@@ -551,17 +573,28 @@ export default function App() {
         >
           {viewMode === 'parks' ? (
             <div className="flex h-full w-full min-h-0 flex-1">
-              <RealMap3DPark
-                parkMeta={selectedPark}
-                dataset={selectedDataset}
-                selectedBuildingId={selectedOsmBuildingId}
-                onSelectBuilding={(bld) => {
-                  setSelectedOsmBuildingId(bld ? bld.id : null);
-                  if (bld && window.innerWidth >= 1024) setInspectorOpen(true);
-                }}
-                isExpanded={!inspectorOpen}
-                onToggleExpand={() => setInspectorOpen((prev) => !prev)}
-              />
+              {inspectingOsmBuildingFeature ? (
+                <OsmBuilding3DStudio
+                  feature={inspectingOsmBuildingFeature}
+                  parkMeta={selectedPark}
+                  onBackToMap={() => setInspectingOsmBuildingId(null)}
+                  isExpanded={!inspectorOpen}
+                  onToggleExpand={() => setInspectorOpen((prev) => !prev)}
+                />
+              ) : (
+                <RealMap3DPark
+                  parkMeta={selectedPark}
+                  dataset={selectedDataset}
+                  selectedBuildingId={selectedOsmBuildingId}
+                  onSelectBuilding={(bld) => {
+                    setSelectedOsmBuildingId(bld ? bld.id : null);
+                    if (bld && window.innerWidth >= 1024) setInspectorOpen(true);
+                  }}
+                  onOpenBuildingInterior={handleOpenBuildingInterior}
+                  isExpanded={!inspectorOpen}
+                  onToggleExpand={() => setInspectorOpen((prev) => !prev)}
+                />
+              )}
             </div>
           ) : (
             <div className="relative flex min-h-0 flex-1 flex-col">
@@ -623,7 +656,11 @@ export default function App() {
               parkMeta={selectedPark}
               dataset={selectedDataset}
               selectedBuilding={selectedOsmBuilding}
-              onSelectBuilding={(bld) => setSelectedOsmBuildingId(bld ? bld.id : null)}
+              onSelectBuilding={(bld) => {
+                setSelectedOsmBuildingId(bld ? bld.id : null);
+                if (!bld) setInspectingOsmBuildingId(null);
+              }}
+              onOpenBuildingInterior={handleOpenBuildingInterior}
               onOpenFlagshipCampus={handleOpenFlagshipCampus}
             />
           ) : (
