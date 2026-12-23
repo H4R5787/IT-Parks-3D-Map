@@ -20,15 +20,20 @@ import {
 } from './osmFacadeTextures';
 import {
   applyActorLighting,
+  applyTrainLighting,
   createHumanRig,
   createSharedActorAssets,
+  createTrainCoachAssets,
+  createTrainCoachMesh,
   createVehicleMesh,
   orientVehicleMesh,
   updateHumanWalkPose,
   type ArticulatedHumanRig,
   type SharedActorAssets,
+  type TrainCoachAssets,
 } from './mapActors3D';
 import type { MapPedestrian, MapVehicle } from '../utils/mapTraffic';
+import type { MapTrain, TransitCorridor } from '../utils/mapTransit';
 
 export type MapFacadeMode = 'glass' | 'cutaway' | 'xray';
 
@@ -212,11 +217,17 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
   private pickGroup = new THREE.Group();
   private highlightGroup = new THREE.Group();
   private actorsGroup = new THREE.Group();
+  private transitGroup = new THREE.Group();
+  private trainsGroup = new THREE.Group();
   private actorAssets: SharedActorAssets | null = null;
+  private trainAssets: TrainCoachAssets | null = null;
   private vehicleMeshes = new Map<number, THREE.Group>();
   private humanRigs = new Map<number, ArticulatedHumanRig>();
+  private trainMeshes = new Map<string, THREE.Group>();
   private pendingVehicles: MapVehicle[] = [];
   private pendingPeds: MapPedestrian[] = [];
+  private pendingTrains: MapTrain[] = [];
+  private transitCorridors: TransitCorridor[] = [];
 
   private refLng: number;
   private refLat: number;
@@ -240,6 +251,11 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
   private treeCrownMat: THREE.MeshStandardMaterial | null = null;
   private poleMat: THREE.MeshStandardMaterial | null = null;
   private lampMat: THREE.MeshStandardMaterial | null = null;
+  private viaductMat: THREE.MeshStandardMaterial | null = null;
+  private pierMat: THREE.MeshStandardMaterial | null = null;
+  private parapetMat: THREE.MeshStandardMaterial | null = null;
+  private ballastMat: THREE.MeshStandardMaterial | null = null;
+  private railMat: THREE.MeshStandardMaterial | null = null;
   private highlightMat: THREE.MeshBasicMaterial | null = null;
 
   private hemiLight = new THREE.HemisphereLight('#e6f2ff', '#4b5563', 0.92);
@@ -272,7 +288,9 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
     this.rimLight.position.set(-160, 140, 180);
     this.scene.add(this.hemiLight, this.keyLight, this.rimLight);
     this.scene.add(this.worldGroup);
+    this.scene.add(this.transitGroup);
     this.scene.add(this.actorsGroup);
+    this.scene.add(this.trainsGroup);
     this.scene.add(this.highlightGroup);
   }
 
@@ -297,6 +315,7 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
     this.roofTex = createRoofMembraneTexture(maxAnisotropy);
     this.solarTex = createSolarPanelTexture(maxAnisotropy);
     this.actorAssets = createSharedActorAssets();
+    this.trainAssets = createTrainCoachAssets();
 
     ALL_FACADE_ARCHETYPES.forEach((arch) => {
       const tex = this.facades![arch];
@@ -403,6 +422,12 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
       roughness: 0.35,
       metalness: 0.1,
     });
+
+    this.viaductMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.82, metalness: 0.08 });
+    this.pierMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.88, metalness: 0.06 });
+    this.parapetMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.78, metalness: 0.1 });
+    this.ballastMat = new THREE.MeshStandardMaterial({ color: '#6b7280', roughness: 0.96, metalness: 0.04 });
+    this.railMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.35, metalness: 0.72 });
 
     this.applyLighting(this.lighting);
     this.applyFacadeMode(this.facadeMode);
@@ -785,6 +810,174 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
     this.humanRigs.clear();
   }
 
+  private clearTrains() {
+    while (this.trainsGroup.children.length > 0) {
+      this.trainsGroup.remove(this.trainsGroup.children[0]);
+    }
+    this.trainMeshes.clear();
+  }
+
+  private rebuildTransitTracks() {
+    this.clearGroup(this.transitGroup);
+    if (this.transitCorridors.length === 0) return;
+
+    const toLocal = (lon: number, lat: number): Vec2 => {
+      const m = maplibregl.MercatorCoordinate.fromLngLat([lon, lat], 0);
+      return {
+        x: (m.x - this.refMerc.x) / this.meterScale,
+        z: (this.refMerc.y - m.y) / this.meterScale,
+      };
+    };
+
+    const viaductGeos: THREE.BufferGeometry[] = [];
+    const pierGeos: THREE.BufferGeometry[] = [];
+    const parapetGeos: THREE.BufferGeometry[] = [];
+    const ballastGeos: THREE.BufferGeometry[] = [];
+    const railGeos: THREE.BufferGeometry[] = [];
+
+    for (const corr of this.transitCorridors) {
+      const deckY = corr.elevationM;
+      const deckW = corr.mode === 'metro' ? 4.4 : 4.8;
+      let distSincePier = 0;
+
+      for (let i = 0; i < corr.coords.length - 1; i++) {
+        const a = toLocal(corr.coords[i][0], corr.coords[i][1]);
+        const b = toLocal(corr.coords[i + 1][0], corr.coords[i + 1][1]);
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const segLen = Math.hypot(dx, dz);
+        if (segLen < 1) continue;
+        const rotY = -Math.atan2(dz, dx);
+        const mx = (a.x + b.x) * 0.5;
+        const mz = (a.z + b.z) * 0.5;
+        const nx = -dz / segLen;
+        const nz = dx / segLen;
+
+        if (corr.elevated) {
+          // Elevated concrete U-girder viaduct box deck
+          const deck = new THREE.BoxGeometry(segLen + 0.8, 1.35, deckW);
+          deck.rotateY(rotY);
+          deck.translate(mx, deckY - 0.72, mz);
+          viaductGeos.push(normalizeForMerge(deck));
+
+          // Low acoustic / safety parapet barriers along both sides of viaduct
+          for (const side of [-1, 1]) {
+            const wall = new THREE.BoxGeometry(segLen + 0.6, 0.95, 0.34);
+            wall.rotateY(rotY);
+            wall.translate(mx + nx * side * (deckW * 0.46), deckY + 0.42, mz + nz * side * (deckW * 0.46));
+            parapetGeos.push(normalizeForMerge(wall));
+          }
+
+          // Cylindrical concrete piers supporting viaduct every ~42m
+          const steps = Math.max(1, Math.floor((distSincePier + segLen) / 42));
+          for (let s = 1; s <= steps; s++) {
+            const localDist = s * 42 - distSincePier;
+            if (localDist < 0 || localDist > segLen) continue;
+            const t = localDist / segLen;
+            const px = a.x + dx * t;
+            const pz = a.z + dz * t;
+            const pier = new THREE.CylinderGeometry(1.05, 1.3, Math.max(1, deckY - 1.3), 10);
+            pier.translate(px, (deckY - 1.3) * 0.5, pz);
+            pierGeos.push(normalizeForMerge(pier));
+
+            // T-cap crosshead under girder
+            const cap = new THREE.BoxGeometry(2.4, 0.95, deckW + 0.6);
+            cap.rotateY(rotY);
+            cap.translate(px, deckY - 1.65, pz);
+            pierGeos.push(normalizeForMerge(cap));
+          }
+          distSincePier = (distSincePier + segLen) % 42;
+        } else {
+          // Ground railway gravel ballast embankment bed + concrete sleepers
+          const bed = new THREE.BoxGeometry(segLen + 0.8, 0.42, deckW);
+          bed.rotateY(rotY);
+          bed.translate(mx, 0.14, mz);
+          ballastGeos.push(normalizeForMerge(bed));
+        }
+
+        // Dual gleaming steel rails (standard/broad gauge visual spacing ~1.6m)
+        for (const side of [-0.82, 0.82]) {
+          const rail = new THREE.BoxGeometry(segLen + 0.6, 0.24, 0.18);
+          rail.rotateY(rotY);
+          rail.translate(mx + nx * side, deckY + 0.08, mz + nz * side);
+          railGeos.push(normalizeForMerge(rail));
+        }
+      }
+    }
+
+    const add = (geos: THREE.BufferGeometry[], mat: THREE.MeshStandardMaterial | null, order = 1) => {
+      if (!mat) return;
+      const merged = safeMerge(geos);
+      if (!merged) return;
+      const mesh = new THREE.Mesh(merged, mat);
+      mesh.renderOrder = order;
+      mesh.frustumCulled = false;
+      this.transitGroup.add(mesh);
+    };
+
+    add(viaductGeos, this.viaductMat, 1);
+    add(pierGeos, this.pierMat, 1);
+    add(parapetGeos, this.parapetMat, 2);
+    add(ballastGeos, this.ballastMat, 0);
+    add(railGeos, this.railMat, 2);
+    this.map?.triggerRepaint();
+  }
+
+  public setTransitCorridors(corridors: TransitCorridor[]) {
+    this.transitCorridors = corridors;
+    this.clearTrains();
+    if (this.renderer) {
+      this.rebuildTransitTracks();
+    }
+  }
+
+  public updateTrains(trains: MapTrain[]) {
+    this.pendingTrains = trains;
+    if (!this.trainAssets || this.disposed) return;
+
+    const m = (lon: number, lat: number) => maplibregl.MercatorCoordinate.fromLngLat([lon, lat], 0);
+    const activeKeys = new Set<string>();
+
+    for (const tr of trains) {
+      for (let c = 0; c < tr.cars.length; c++) {
+        const key = `${tr.id}-${c}`;
+        activeKeys.add(key);
+        let mesh = this.trainMeshes.get(key);
+        const pose = tr.cars[c];
+        if (!mesh) {
+          mesh = createTrainCoachMesh(
+            tr.mode,
+            tr.accentColor,
+            pose.isFront,
+            pose.isRear,
+            tr.carLengthM,
+            this.trainAssets
+          );
+          this.trainMeshes.set(key, mesh);
+          this.trainsGroup.add(mesh);
+        }
+        const mc = m(pose.lon, pose.lat);
+        mesh.position.set(
+          (mc.x - this.refMerc.x) / this.meterScale,
+          tr.elevationM + 0.14,
+          (this.refMerc.y - mc.y) / this.meterScale
+        );
+        mesh.rotation.y = -pose.bearingRad;
+      }
+    }
+
+    for (const [key, mesh] of this.trainMeshes.entries()) {
+      if (!activeKeys.has(key)) {
+        this.trainsGroup.remove(mesh);
+        this.trainMeshes.delete(key);
+      }
+    }
+
+    if (trains.length > 0) {
+      this.map?.triggerRepaint();
+    }
+  }
+
   /**
    * Positions and animates realistic 3D cars, taxis, shuttle buses, two-wheelers &
    * articulated walking humans directly inside the real-world Three.js Mercator scene.
@@ -854,10 +1047,15 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
     this.refMerc = maplibregl.MercatorCoordinate.fromLngLat([this.refLng, this.refLat], 0);
     this.meterScale = this.refMerc.meterInMercatorCoordinateUnits();
     this.clearActors();
+    this.clearTrains();
     if (this.renderer) {
       this.rebuildParkGeometry();
+      this.rebuildTransitTracks();
       if (this.pendingVehicles.length > 0 || this.pendingPeds.length > 0) {
         this.updateActors(this.pendingVehicles, this.pendingPeds);
+      }
+      if (this.pendingTrains.length > 0) {
+        this.updateTrains(this.pendingTrains);
       }
     }
   }
@@ -872,6 +1070,9 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
     this.lighting = preset;
     if (this.actorAssets) {
       applyActorLighting(this.actorAssets, preset);
+    }
+    if (this.trainAssets) {
+      applyTrainLighting(this.trainAssets, preset);
     }
     if (preset === 'night') {
       this.hemiLight.color.set('#3b5998');
@@ -1019,8 +1220,12 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
     const maxAniso = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
     this.initMaterials(maxAniso);
     this.rebuildParkGeometry();
+    this.rebuildTransitTracks();
     if (this.pendingVehicles.length > 0 || this.pendingPeds.length > 0) {
       this.updateActors(this.pendingVehicles, this.pendingPeds);
+    }
+    if (this.pendingTrains.length > 0) {
+      this.updateTrains(this.pendingTrains);
     }
   }
 
@@ -1049,11 +1254,15 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
   onRemove() {
     this.disposed = true;
     this.clearGroup(this.worldGroup);
+    this.clearGroup(this.transitGroup);
     this.clearGroup(this.pickGroup);
     this.clearGroup(this.highlightGroup);
     this.clearActors();
+    this.clearTrains();
     this.actorAssets?.dispose();
     this.actorAssets = null;
+    this.trainAssets?.dispose();
+    this.trainAssets = null;
     if (this.facades) {
       Object.values(this.facades).forEach((f) => f?.dispose());
       this.facades = null;
@@ -1073,6 +1282,11 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
     this.treeCrownMat?.dispose();
     this.poleMat?.dispose();
     this.lampMat?.dispose();
+    this.viaductMat?.dispose();
+    this.pierMat?.dispose();
+    this.parapetMat?.dispose();
+    this.ballastMat?.dispose();
+    this.railMat?.dispose();
     this.highlightMat?.dispose();
     this.renderer = null;
     this.map = null;

@@ -85,3 +85,29 @@ export interface OsmParkDataset {
   };
   pois: OsmPoi[];
 }
+
+export type TransitMode = 'metro' | 'rail' | 'tram';
+
+export interface OsmRailLine {
+  id: string;
+  mode: TransitMode;
+  kind: string;
+  name: string;
+  elevated: boolean;
+  coords: Array<[number, number]>; // [lng, lat]
+  lengthM: number;
+}
+
+export interface OsmStationPoi {
+  id: string;
+  name: string;
+  kind: 'metro' | 'light_rail' | 'monorail' | 'tram' | 'rail';
+  lon: number;
+  lat: number;
+}
+
+export interface ParkTransitData {
+  lines: OsmRailLine[];
+  stations: OsmStationPoi[];
+}
+

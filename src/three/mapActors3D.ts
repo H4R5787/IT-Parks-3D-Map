@@ -794,3 +794,250 @@ export function orientVehicleMesh(mesh: THREE.Group, v: MapVehicle): void {
   // bearingRad is angle in (East=+X, North=+Z) plane; rotation.y = -bearingRad maps +X -> (cos, 0, sin)
   mesh.rotation.y = -v.bearingRad;
 }
+
+export interface TrainCoachAssets {
+  bodySilverMat: THREE.MeshStandardMaterial;
+  roofMat: THREE.MeshStandardMaterial;
+  windowMat: THREE.MeshStandardMaterial;
+  bogieMat: THREE.MeshStandardMaterial;
+  bellowsMat: THREE.MeshStandardMaterial;
+  headlightMat: THREE.MeshStandardMaterial;
+  taillightMat: THREE.MeshStandardMaterial;
+  stripeMatCache: Map<string, THREE.MeshStandardMaterial>;
+  dispose: () => void;
+}
+
+export function createTrainCoachAssets(): TrainCoachAssets {
+  const bodySilverMat = new THREE.MeshStandardMaterial({
+    color: '#edf2f7',
+    roughness: 0.34,
+    metalness: 0.42,
+  });
+  const roofMat = new THREE.MeshStandardMaterial({
+    color: '#cbd5e1',
+    roughness: 0.56,
+    metalness: 0.25,
+  });
+  const windowMat = new THREE.MeshStandardMaterial({
+    color: '#0f2940',
+    roughness: 0.14,
+    metalness: 0.38,
+  });
+  const bogieMat = new THREE.MeshStandardMaterial({
+    color: '#1f2937',
+    roughness: 0.85,
+    metalness: 0.32,
+  });
+  const bellowsMat = new THREE.MeshStandardMaterial({
+    color: '#334155',
+    roughness: 0.9,
+    metalness: 0.08,
+  });
+  const headlightMat = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    emissive: new THREE.Color('#fef9c3'),
+    emissiveIntensity: 2.2,
+    roughness: 0.2,
+  });
+  const taillightMat = new THREE.MeshStandardMaterial({
+    color: '#dc2626',
+    emissive: new THREE.Color('#ef4444'),
+    emissiveIntensity: 2.0,
+    roughness: 0.2,
+  });
+  const stripeMatCache = new Map<string, THREE.MeshStandardMaterial>();
+  return {
+    bodySilverMat,
+    roofMat,
+    windowMat,
+    bogieMat,
+    bellowsMat,
+    headlightMat,
+    taillightMat,
+    stripeMatCache,
+    dispose: () => {
+      [bodySilverMat, roofMat, windowMat, bogieMat, bellowsMat, headlightMat, taillightMat].forEach((m) =>
+        m.dispose()
+      );
+      stripeMatCache.forEach((m) => m.dispose());
+    },
+  };
+}
+
+function getStripeMat(assets: TrainCoachAssets, color: string): THREE.MeshStandardMaterial {
+  let m = assets.stripeMatCache.get(color);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({
+      color,
+      roughness: 0.35,
+      metalness: 0.22,
+      emissive: new THREE.Color(color),
+      emissiveIntensity: 0.18,
+    });
+    assets.stripeMatCache.set(color, m);
+  }
+  return m;
+}
+
+/**
+ * Creates a multi-part 3D metro or railway passenger coach (+X forward, +Y up, +Z left).
+ * Bottom of bogie wheels rests cleanly at Y = 0 so it sits flush on top of steel rails.
+ */
+export function createTrainCoachMesh(
+  mode: 'metro' | 'rail' | 'tram',
+  accentColor: string,
+  isFront: boolean,
+  isRear: boolean,
+  lengthM: number,
+  assets: TrainCoachAssets
+): THREE.Group {
+  const g = new THREE.Group();
+  const isMetro = mode === 'metro';
+  const bodyW = isMetro ? 2.95 : 3.2;
+  const bodyH = isMetro ? 2.95 : 3.25;
+  const baseY = 0.72;
+  const stripeMat = getStripeMat(assets, accentColor);
+
+  // Undercarriage & twin wheel bogies
+  const frame = new THREE.Mesh(
+    new THREE.BoxGeometry(lengthM - 0.3, 0.38, bodyW - 0.45),
+    assets.bogieMat
+  );
+  frame.position.set(0, 0.56, 0);
+  g.add(frame);
+
+  for (const bx of [-lengthM * 0.32, lengthM * 0.32]) {
+    const bogie = new THREE.Mesh(
+      new THREE.BoxGeometry(2.6, 0.52, bodyW - 0.7),
+      assets.bogieMat
+    );
+    bogie.position.set(bx, 0.32, 0);
+    g.add(bogie);
+  }
+
+  // Main stainless/aluminum passenger saloon shell
+  const shellLen = isFront || isRear ? lengthM - 0.65 : lengthM - 0.15;
+  const shellShift = isFront ? -0.32 : isRear ? 0.32 : 0;
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(shellLen, bodyH, bodyW),
+    assets.bodySilverMat
+  );
+  body.position.set(shellShift, baseY + bodyH * 0.5, 0);
+  g.add(body);
+
+  // Authentic line-colored waist livery stripe (Purple / Yellow / Blue / Pink / Aqua / Rail Crimson)
+  const stripe = new THREE.Mesh(
+    new THREE.BoxGeometry(shellLen + 0.04, 0.48, bodyW + 0.06),
+    stripeMat
+  );
+  stripe.position.set(shellShift, baseY + 0.92, 0);
+  g.add(stripe);
+
+  // Continuous tinted passenger window band on both sides
+  const winBand = new THREE.Mesh(
+    new THREE.BoxGeometry(shellLen - 0.8, 0.98, bodyW + 0.08),
+    assets.windowMat
+  );
+  winBand.position.set(shellShift, baseY + 1.88, 0);
+  g.add(winBand);
+
+  // Roof fairing + dual HVAC chiller pods
+  const roof = new THREE.Mesh(
+    new THREE.BoxGeometry(shellLen - 0.2, 0.24, bodyW - 0.28),
+    assets.roofMat
+  );
+  roof.position.set(shellShift, baseY + bodyH + 0.1, 0);
+  g.add(roof);
+
+  for (const hx of [-lengthM * 0.22, lengthM * 0.22]) {
+    const hvac = new THREE.Mesh(
+      new THREE.BoxGeometry(2.5, 0.34, 1.55),
+      assets.roofMat
+    );
+    hvac.position.set(hx, baseY + bodyH + 0.36, 0);
+    g.add(hvac);
+  }
+
+  // Crisp line-colored roof livery band so trains read clearly from high aerial angles
+  const roofStripe = new THREE.Mesh(
+    new THREE.BoxGeometry(shellLen - 0.5, 0.14, 0.72),
+    stripeMat
+  );
+  roofStripe.position.set(shellShift, baseY + bodyH + 0.25, 0);
+  g.add(roofStripe);
+
+  // Accordion rubber inter-car gangway bellows on trailing end
+  if (!isRear) {
+    const bellows = new THREE.Mesh(
+      new THREE.BoxGeometry(1.4, bodyH - 0.35, bodyW - 0.72),
+      assets.bellowsMat
+    );
+    bellows.position.set(-lengthM * 0.5 - 0.45, baseY + bodyH * 0.5, 0);
+    g.add(bellows);
+  }
+
+  // Sloped aerodynamic cab nose + twin glowing headlights (front)
+  if (isFront) {
+    const nose = new THREE.Mesh(
+      new THREE.BoxGeometry(1.1, bodyH * 0.84, bodyW - 0.16),
+      assets.bodySilverMat
+    );
+    nose.rotation.z = -0.22;
+    nose.position.set(lengthM * 0.5 - 0.35, baseY + bodyH * 0.43, 0);
+    g.add(nose);
+
+    const wind = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 1.25, bodyW - 0.42),
+      assets.windowMat
+    );
+    wind.rotation.z = -0.22;
+    wind.position.set(lengthM * 0.5 + 0.1, baseY + bodyH * 0.66, 0);
+    g.add(wind);
+
+    const noseStripe = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.46, bodyW - 0.12),
+      stripeMat
+    );
+    noseStripe.position.set(lengthM * 0.5 + 0.24, baseY + 0.88, 0);
+    g.add(noseStripe);
+
+    for (const sz of [-0.75, 0.75]) {
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.44), assets.headlightMat);
+      hl.position.set(lengthM * 0.5 + 0.32, baseY + 0.58, sz);
+      g.add(hl);
+    }
+  }
+
+  // Rear cab tailface + twin glowing red taillights (rear)
+  if (isRear) {
+    const rearCap = new THREE.Mesh(
+      new THREE.BoxGeometry(0.85, bodyH * 0.84, bodyW - 0.16),
+      assets.bodySilverMat
+    );
+    rearCap.rotation.z = 0.2;
+    rearCap.position.set(-lengthM * 0.5 + 0.32, baseY + bodyH * 0.43, 0);
+    g.add(rearCap);
+
+    for (const sz of [-0.75, 0.75]) {
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.42), assets.taillightMat);
+      tl.position.set(-lengthM * 0.5 - 0.14, baseY + 0.62, sz);
+      g.add(tl);
+    }
+  }
+
+  return g;
+}
+
+export function applyTrainLighting(assets: TrainCoachAssets, preset: LightingPreset): void {
+  if (preset === 'night') {
+    assets.headlightMat.emissiveIntensity = 4.2;
+    assets.taillightMat.emissiveIntensity = 3.5;
+  } else if (preset === 'golden') {
+    assets.headlightMat.emissiveIntensity = 2.6;
+    assets.taillightMat.emissiveIntensity = 2.2;
+  } else {
+    assets.headlightMat.emissiveIntensity = 1.6;
+    assets.taillightMat.emissiveIntensity = 1.3;
+  }
+}
+

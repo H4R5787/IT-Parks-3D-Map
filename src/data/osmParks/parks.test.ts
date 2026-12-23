@@ -26,9 +26,10 @@ describe('REAL_IT_PARKS data integrity', () => {
     }
   });
 
-  it('covers 14 Indian states and union territories with valid metadata and India bounds', () => {
+  it('covers 21 Indian states and union territories with exactly 100 verified IT parks and India bounds', () => {
     const states = new Set(REAL_IT_PARKS.map((p) => p.state));
-    assert.ok(states.size >= 14, `Expected >= 14 states/UTs, got ${states.size}`);
+    assert.ok(states.size >= 21, `Expected >= 21 states/UTs, got ${states.size}`);
+    assert.equal(REAL_IT_PARKS.length, 100, `Expected exactly 100 IT parks, got ${REAL_IT_PARKS.length}`);
     const ids = new Set<string>();
     for (const park of REAL_IT_PARKS) {
       assert.ok(!ids.has(park.id), `Duplicate park id: ${park.id}`);

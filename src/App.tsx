@@ -19,6 +19,7 @@ import {
   REAL_IT_PARKS,
   type VerifiedParkMeta,
 } from './data/osmParks';
+import { getParkTransitData } from './data/osmParks/railways';
 import type {
   Campus,
   CompanyId,
@@ -268,7 +269,7 @@ export default function App() {
   return (
     <div className="flex h-screen w-full flex-col overflow-hidden bg-slate-50 text-slate-900">
       {/* Top Bar Contract: 3 clean single-row zones */}
-      <header className="flex h-13 shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 lg:gap-8 lg:px-5">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-slate-200/90 bg-white px-5 lg:gap-8">
         <a
           href="#top"
           onClick={(e) => {
@@ -277,14 +278,14 @@ export default function App() {
             setLayout('split');
             setInspectorOpen(true);
           }}
-          className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
+          className="text-[15px] font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
         >
           Campus3D Atlas
         </a>
 
         <nav
           aria-label="Workspace view"
-          className="hidden items-center gap-6 text-sm font-medium text-slate-600 md:flex"
+          className="hidden h-full items-center gap-7 text-[13px] font-medium text-slate-500 md:flex"
         >
           <button
             type="button"
@@ -292,13 +293,14 @@ export default function App() {
               setViewMode('parks');
               setLayout('split');
             }}
-            className={`cursor-pointer border-b-2 py-3.5 transition-colors whitespace-nowrap shrink-0 ${
-              viewMode === 'parks'
-                ? 'border-slate-900 text-slate-900'
-                : 'border-transparent hover:text-slate-900'
+            className={`relative flex h-full cursor-pointer items-center transition-colors whitespace-nowrap shrink-0 ${
+              viewMode === 'parks' ? 'text-slate-900 font-semibold' : 'hover:text-slate-900'
             }`}
           >
             IT Parks 3D Map
+            {viewMode === 'parks' && (
+              <span className="absolute inset-x-0 bottom-0 h-[2px] bg-slate-900" aria-hidden="true" />
+            )}
           </button>
           <button
             type="button"
@@ -306,18 +308,19 @@ export default function App() {
               setViewMode('buildings');
               setLayout('split');
             }}
-            className={`cursor-pointer border-b-2 py-3.5 transition-colors whitespace-nowrap shrink-0 ${
-              viewMode === 'buildings'
-                ? 'border-slate-900 text-slate-900'
-                : 'border-transparent hover:text-slate-900'
+            className={`relative flex h-full cursor-pointer items-center transition-colors whitespace-nowrap shrink-0 ${
+              viewMode === 'buildings' ? 'text-slate-900 font-semibold' : 'hover:text-slate-900'
             }`}
           >
             Exploded buildings
+            {viewMode === 'buildings' && (
+              <span className="absolute inset-x-0 bottom-0 h-[2px] bg-slate-900" aria-hidden="true" />
+            )}
           </button>
           <button
             type="button"
             onClick={() => setInspectorOpen((prev) => !prev)}
-            className="hidden cursor-pointer items-center gap-1.5 py-3.5 text-slate-600 transition-colors hover:text-slate-900 whitespace-nowrap shrink-0 lg:inline-flex"
+            className="hidden h-full cursor-pointer items-center gap-1.5 text-slate-500 transition-colors hover:text-slate-900 whitespace-nowrap shrink-0 lg:inline-flex"
           >
             {inspectorOpen ? (
               <PanelRightClose className="h-4 w-4" aria-hidden="true" />
@@ -333,7 +336,7 @@ export default function App() {
             href={headerMapsUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0"
           >
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             Open in Google Maps
@@ -463,26 +466,38 @@ export default function App() {
                   filteredParks.map((park) => {
                     const isSelected = park.id === selectedPark.id;
                     const stats = getParkOsmStats(park.id);
+                    const tr = getParkTransitData(park.id);
+                    const hasMetro = tr.lines.some((l) => l.mode === 'metro');
+                    const hasRail = tr.lines.some((l) => l.mode === 'rail');
+                    const transitTag = hasMetro ? 'Metro' : hasRail ? 'Rail' : null;
                     return (
                       <button
                         key={park.id}
                         type="button"
                         onClick={() => handleSelectPark(park.id)}
                         aria-pressed={isSelected}
-                        className={`flex w-full flex-col gap-0.5 px-3 py-2.5 text-left transition-colors cursor-pointer ${
-                          isSelected ? 'bg-slate-100' : 'hover:bg-slate-50'
+                        className={`flex w-full flex-col gap-0.5 px-4 py-3 text-left transition-colors cursor-pointer ${
+                          isSelected ? 'bg-slate-100/90' : 'hover:bg-slate-50'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="truncate text-[12.5px] font-semibold text-slate-900">
+                          <span className="truncate text-[12.5px] font-semibold tracking-tight text-slate-900">
                             {park.shortName}
                           </span>
-                          <span className="shrink-0 font-mono-tabular text-[10.5px] font-medium text-slate-600">
+                          <span className="shrink-0 font-mono-tabular text-[10.5px] font-medium text-slate-500">
                             {stats.buildings > 0 ? `${stats.named} named` : 'Satellite'}
                           </span>
                         </div>
                         <div className="truncate text-[11px] text-slate-500">
-                          {park.city}, {park.state} · {stats.buildings > 0 ? `${stats.buildings} blds` : `${stats.roads} roads`}
+                          {park.city}, {park.state}
+                          <span aria-hidden="true" className="mx-1 text-slate-300">·</span>
+                          {stats.buildings > 0 ? `${stats.buildings} blds` : `${stats.roads} roads`}
+                          {transitTag && (
+                            <>
+                              <span aria-hidden="true" className="mx-1 text-slate-300">·</span>
+                              <span className="font-medium text-slate-700">{transitTag}</span>
+                            </>
+                          )}
                         </div>
                         <div className="mt-0.5 truncate text-[10.5px] text-slate-400">
                           {park.verifiedCompanies.slice(0, 4).join(', ')}
@@ -493,17 +508,17 @@ export default function App() {
                 )}
               </div>
 
-              <div className="border-t border-slate-200 bg-slate-50 p-2.5">
+              <div className="border-t border-slate-200 bg-white p-3">
                 <button
                   type="button"
                   onClick={() => {
                     setViewMode('buildings');
                     setLayout('split');
                   }}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-100 cursor-pointer"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 transition-colors hover:border-slate-300 hover:bg-slate-100 cursor-pointer"
                 >
                   <Box className="h-3.5 w-3.5" aria-hidden="true" />
-                  Exploded single buildings ({CAMPUSES.length})
+                  Exploded buildings · {CAMPUSES.length}
                 </button>
               </div>
             </>
@@ -680,6 +695,7 @@ export default function App() {
                     setSelectedOsmBuildingId(bld ? bld.id : null);
                     if (bld && window.innerWidth >= 1024) setInspectorOpen(true);
                   }}
+                  onSelectPark={handleSelectPark}
                   onOpenBuildingInterior={handleOpenBuildingInterior}
                   isExpanded={!inspectorOpen}
                   onToggleExpand={() => setInspectorOpen((prev) => !prev)}
