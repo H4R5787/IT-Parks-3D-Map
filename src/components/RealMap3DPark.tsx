@@ -36,8 +36,14 @@ import {
   type TransitCorridor,
 } from '../utils/mapTransit';
 
-// Point MapLibre GL to the bundled ES worker inside /public so Vite dev & prod both load reliably
-maplibregl.setWorkerUrl('/maplibre-gl-worker.mjs');
+// Resolve MapLibre GL ES worker relative to the app base path so dev, prod, and GitHub Pages subpaths all work
+if (typeof window !== 'undefined') {
+  const base = import.meta.env.BASE_URL || './';
+  const resolved = new URL(`${base.endsWith('/') ? base : `${base}/`}maplibre-gl-worker.mjs`, window.location.href).href;
+  maplibregl.setWorkerUrl(resolved);
+} else {
+  maplibregl.setWorkerUrl('./maplibre-gl-worker.mjs');
+}
 
 type RealBasemap = 'satellite' | 'street' | 'light';
 type MapCameraPreset = 'aerial3d' | 'top' | 'street' | 'overview' | 'reset';
@@ -185,6 +191,8 @@ export const RealMap3DPark: React.FC<RealMap3DParkProps> = ({
   const [dockOpen, setDockOpen] = useState<boolean>(true);
   const [isZoomedOut, setIsZoomedOut] = useState<boolean>(false);
   const [transitCount, setTransitCount] = useState<number>(0);
+  const [contextLost, setContextLost] = useState<boolean>(false);
+  const [mountKey, setMountKey] = useState<number>(0);
 
   const playingRef = useRef(playing);
   playingRef.current = playing;
@@ -567,23 +575,41 @@ export const RealMap3DPark: React.FC<RealMap3DParkProps> = ({
     simRef.current = { roads, walks, vehicles, peds: pedestrians, corridors, trains, refLat };
   };
 
-  // Mount MapLibre GL once
+  // Mount MapLibre GL once (or remount on manual restore)
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
+    setContextLost(false);
 
     resetTrafficForDataset(datasetRef.current);
 
-    const map = new maplibregl.Map({
-      container: el,
-      style: createStyle('satellite', datasetRef.current),
-      center: datasetRef.current.center,
-      zoom: datasetRef.current.zoom,
-      pitch: datasetRef.current.pitch,
-      bearing: datasetRef.current.bearing,
-      maxPitch: 76,
-      attributionControl: { compact: true },
-    });
+    let map: maplibregl.Map;
+    try {
+      map = new maplibregl.Map({
+        container: el,
+        style: createStyle('satellite', datasetRef.current),
+        center: datasetRef.current.center,
+        zoom: datasetRef.current.zoom,
+        pitch: datasetRef.current.pitch,
+        bearing: datasetRef.current.bearing,
+        maxPitch: 76,
+        attributionControl: { compact: true },
+      });
+    } catch {
+      setContextLost(true);
+      return;
+    }
+
+    const canvasEl = map.getCanvas();
+    const onLost = (e: Event) => {
+      e.preventDefault();
+      setContextLost(true);
+    };
+    const onRestored = () => {
+      setContextLost(false);
+    };
+    canvasEl.addEventListener('webglcontextlost', onLost);
+    canvasEl.addEventListener('webglcontextrestored', onRestored);
 
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
     mapRef.current = map;
@@ -691,12 +717,14 @@ export const RealMap3DPark: React.FC<RealMap3DParkProps> = ({
       parkMarkersRef.current = [];
       hubMarkersRef.current.forEach((m) => m.remove());
       hubMarkersRef.current = [];
+      canvasEl.removeEventListener('webglcontextlost', onLost);
+      canvasEl.removeEventListener('webglcontextrestored', onRestored);
       customLayerRef.current = null;
       map.remove();
       mapRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [mountKey]);
 
   // Switch basemap tiles (Satellite / Street / Light)
   const firstBasemap = useRef(true);
@@ -852,79 +880,100 @@ export const RealMap3DPark: React.FC<RealMap3DParkProps> = ({
     >
       <div ref={containerRef} className="h-full w-full" />
 
-      {/* Top-Left Frosted Spatial Title Plate */}
-      <div
-        className={`pointer-events-none absolute top-4 left-4 z-10 max-w-[calc(100%-32px)] sm:max-w-[calc(100%-320px)] rounded-xl border px-3.5 py-2.5 backdrop-blur-md shadow-xl transition-colors duration-200 ${
-          useDarkHud
-            ? 'border-white/14 bg-slate-950/74 text-white'
-            : 'border-slate-900/10 bg-white/88 text-slate-900'
-        }`}
-      >
-        <p className={`truncate text-[10.5px] font-medium tracking-wide ${useDarkHud ? 'text-slate-300/90' : 'text-slate-500'}`}>
-          {isZoomedOut
-            ? `India · ${new Set(REAL_IT_PARKS.map((p) => p.state)).size} states & union territories`
-            : `${parkMeta.city} · ${parkMeta.state}`}
-        </p>
-        <h2 className="mt-0.5 truncate text-[14.5px] font-semibold leading-tight tracking-tight whitespace-nowrap">
-          {isZoomedOut ? `All ${REAL_IT_PARKS.length} IT Park Locations` : parkMeta.shortName}
-        </h2>
-        <p className={`mt-1 truncate text-[11px] tabular-nums ${useDarkHud ? 'text-slate-300' : 'text-slate-600'}`}>
-          {isZoomedOut
-            ? 'Click any city hub to zoom in, or click a park pin to open 3D'
-            : `${dataset.buildings.features.length} buildings · ${namedCount} named · ${dataset.roads.features.length} roads${transitCount > 0 ? ' · Verified metro/rail' : ''}`}
-        </p>
-      </div>
-
-      {/* Top-Right Frosted Basemap Switcher & Expand */}
-      <div className="absolute top-[86px] left-4 sm:top-4 sm:left-auto sm:right-4 z-10 flex items-center gap-2">
-        <div
-          className={`flex items-center gap-0.5 rounded-lg border p-1 backdrop-blur-md shadow-xl transition-colors duration-200 ${
-            useDarkHud
-              ? 'border-white/14 bg-slate-950/74'
-              : 'border-slate-900/10 bg-white/88'
-          }`}
-          role="group"
-          aria-label="Map imagery layer"
-        >
-          <Layers
-            className={`mx-1.5 hidden h-3.5 w-3.5 sm:block ${useDarkHud ? 'text-slate-400' : 'text-slate-500'}`}
-            aria-hidden="true"
-          />
-          {(['satellite', 'street', 'light'] as RealBasemap[]).map((bm) => (
+      {contextLost && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/92 p-6 text-center text-white backdrop-blur-sm">
+          <div className="max-w-xs space-y-3">
+            <p className="text-sm font-semibold tracking-tight">Satellite 3D map paused</p>
+            <p className="text-xs leading-relaxed text-slate-300">
+              Your browser paused the map graphics context while rendering multiple 3D views. Click below to restore it.
+            </p>
             <button
-              key={bm}
               type="button"
-              onClick={() => setBasemap(bm)}
-              className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                basemap === bm
-                  ? useDarkHud
-                    ? 'bg-white text-slate-950 shadow-sm'
-                    : 'bg-slate-900 text-white shadow-sm'
-                  : useDarkHud
-                  ? 'text-slate-300 hover:bg-white/10 hover:text-white'
-                  : 'text-slate-600 hover:bg-slate-900/5 hover:text-slate-900'
-              }`}
+              onClick={() => setMountKey((k) => k + 1)}
+              className="inline-flex h-8 items-center justify-center rounded-md bg-sky-500 px-3.5 text-xs font-semibold text-slate-950 transition-colors hover:bg-sky-400 cursor-pointer"
             >
-              {BASEMAP_URLS[bm].label}
+              Restore 3D map
             </button>
-          ))}
+          </div>
+        </div>
+      )}
+
+      {/* Collision-Free Responsive Top Spatial HUD Row */}
+      <div className="pointer-events-none absolute inset-x-3 top-3 sm:inset-x-4 sm:top-4 z-10 flex flex-col items-start gap-2 sm:flex-row sm:items-start sm:justify-between">
+        {/* Top-Left Frosted Spatial Title Plate */}
+        <div
+          className={`pointer-events-none w-full max-w-full sm:w-auto sm:max-w-[min(360px,52%)] rounded-xl border px-3.5 py-2.5 backdrop-blur-md shadow-xl transition-colors duration-200 ${
+            useDarkHud
+              ? 'border-white/14 bg-slate-950/76 text-white'
+              : 'border-slate-900/10 bg-white/90 text-slate-900'
+          }`}
+        >
+          <p className={`truncate text-[10.5px] font-medium tracking-[0.02em] ${useDarkHud ? 'text-slate-300/90' : 'text-slate-500'}`}>
+            {isZoomedOut
+              ? `India · ${new Set(REAL_IT_PARKS.map((p) => p.state)).size} states & union territories`
+              : `${parkMeta.city} · ${parkMeta.state}`}
+          </p>
+          <h2 className="mt-0.5 truncate text-[14.5px] font-semibold leading-tight tracking-tight whitespace-nowrap">
+            {isZoomedOut ? `All ${REAL_IT_PARKS.length} IT Park Locations` : parkMeta.shortName}
+          </h2>
+          <p className={`mt-1 truncate text-[11px] tabular-nums ${useDarkHud ? 'text-slate-300' : 'text-slate-600'}`}>
+            {isZoomedOut
+              ? 'Click any city hub to zoom in, or select a park pin'
+              : `${dataset.buildings.features.length} buildings · ${namedCount} named · ${dataset.roads.features.length} roads${transitCount > 0 ? ' · Transit' : ''}`}
+          </p>
         </div>
 
-        {onToggleExpand && (
-          <button
-            type="button"
-            onClick={onToggleExpand}
-            aria-label={isExpanded ? 'Exit full screen' : 'Expand 3D map'}
-            className={`inline-flex h-[34px] items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium backdrop-blur-md shadow-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+        {/* Top-Right Frosted Basemap Switcher & Expand */}
+        <div className="pointer-events-auto flex shrink-0 items-center gap-2">
+          <div
+            className={`flex items-center gap-0.5 rounded-lg border p-1 backdrop-blur-md shadow-xl transition-colors duration-200 ${
               useDarkHud
-                ? 'border-white/14 bg-slate-950/74 text-slate-100 hover:bg-slate-900/90'
-                : 'border-slate-900/10 bg-white/88 text-slate-800 hover:bg-white'
+                ? 'border-white/14 bg-slate-950/76'
+                : 'border-slate-900/10 bg-white/90'
             }`}
+            role="group"
+            aria-label="Map imagery layer"
           >
-            {isExpanded ? <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" /> : <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />}
-            <span className="hidden md:inline">{isExpanded ? 'Exit' : 'Expand'}</span>
-          </button>
-        )}
+            <Layers
+              className={`mx-1.5 hidden h-3.5 w-3.5 sm:block ${useDarkHud ? 'text-slate-400' : 'text-slate-500'}`}
+              aria-hidden="true"
+            />
+            {(['satellite', 'street', 'light'] as RealBasemap[]).map((bm) => (
+              <button
+                key={bm}
+                type="button"
+                onClick={() => setBasemap(bm)}
+                className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+                  basemap === bm
+                    ? useDarkHud
+                      ? 'bg-white text-slate-950 shadow-sm'
+                      : 'bg-slate-900 text-white shadow-sm'
+                    : useDarkHud
+                    ? 'text-slate-300 hover:bg-white/10 hover:text-white'
+                    : 'text-slate-600 hover:bg-slate-900/5 hover:text-slate-900'
+                }`}
+              >
+                {BASEMAP_URLS[bm].label}
+              </button>
+            ))}
+          </div>
+
+          {onToggleExpand && (
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              aria-label={isExpanded ? 'Exit full screen' : 'Expand 3D map'}
+              className={`inline-flex h-[34px] items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium backdrop-blur-md shadow-xl transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+                useDarkHud
+                  ? 'border-white/14 bg-slate-950/76 text-slate-100 hover:bg-slate-900/90'
+                  : 'border-slate-900/10 bg-white/90 text-slate-800 hover:bg-white'
+              }`}
+            >
+              {isExpanded ? <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" /> : <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />}
+              <span className="hidden md:inline">{isExpanded ? 'Exit' : 'Expand'}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Cohesive Single-Row Obsidian Frosted Studio Dock */}
@@ -947,7 +996,7 @@ export const RealMap3DPark: React.FC<RealMap3DParkProps> = ({
         </button>
 
         {dockOpen && (
-          <div className="pointer-events-auto flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto rounded-xl border border-white/14 bg-slate-950/82 px-2 py-1.5 text-slate-100 shadow-2xl backdrop-blur-md">
+          <div className="no-scrollbar pointer-events-auto flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto rounded-xl border border-white/14 bg-slate-950/82 px-2 py-1.5 text-slate-100 shadow-2xl backdrop-blur-md">
             <button
               type="button"
               onClick={() => setPlaying((p) => !p)}

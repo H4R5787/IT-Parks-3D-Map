@@ -10,11 +10,16 @@ import {
   type Vec2,
 } from '../utils/osmBuildingGeometry';
 import {
+  classifyBuildingStructure,
+  computeFootprintPrincipalAxis,
+} from '../utils/buildingStructure';
+import {
   createArchitecturalFacade,
+  createHelipadTexture,
   createInteriorFloorTexture,
+  createParkingDeckTexture,
   createRoofMembraneTexture,
   createSolarPanelTexture,
-  pickBuildingFacadeArchetype,
   type ArchitecturalFacadeSet,
   type FacadeArchetype,
 } from './osmFacadeTextures';
@@ -52,11 +57,14 @@ const ALL_FACADE_ARCHETYPES: FacadeArchetype[] = [
   'google_emerald',
   'amazon_slate',
   'oracle_charcoal',
+  'apartments_warm',
+  'industrial_metal',
+  'data_center',
+  'institutional',
+  'parking_deck',
+  'station_canopy',
+  'sky_glass_dark',
 ];
-
-function pickArchetype(feat: OsmBuildingFeature): FacadeArchetype {
-  return pickBuildingFacadeArchetype(feat.properties);
-}
 
 function normalizeForMerge(raw: THREE.BufferGeometry): THREE.BufferGeometry {
   const g = raw.index ? raw.toNonIndexed() : raw.clone();
@@ -188,6 +196,82 @@ function createTranslatedBox(
   return normalizeForMerge(g);
 }
 
+/**
+ * Builds an oriented triangular gable roof prism along the building's true principal axis.
+ */
+function createGableRoofGeo(
+  cx: number,
+  cz: number,
+  yBase: number,
+  lengthM: number,
+  widthM: number,
+  ridgeH: number,
+  angle: number
+): THREE.BufferGeometry {
+  const halfW = widthM * 0.52;
+  const shape = new THREE.Shape();
+  shape.moveTo(-halfW, 0);
+  shape.lineTo(0, ridgeH);
+  shape.lineTo(halfW, 0);
+  shape.closePath();
+  const g = new THREE.ExtrudeGeometry(shape, { depth: lengthM, bevelEnabled: false, steps: 1 });
+  // Center extrusion along Z, then rotate so ridge runs along X (principal axis angle)
+  g.translate(0, 0, -lengthM * 0.5);
+  g.rotateY(Math.PI * 0.5 - angle);
+  g.translate(cx, yBase, cz);
+  return normalizeForMerge(g);
+}
+
+/**
+ * Builds an oriented curved barrel-vault roof for train stations, exhibition halls & arenas.
+ */
+function createBarrelVaultGeo(
+  cx: number,
+  cz: number,
+  yBase: number,
+  lengthM: number,
+  widthM: number,
+  archH: number,
+  angle: number
+): THREE.BufferGeometry {
+  const halfW = widthM * 0.5;
+  const segs = 12;
+  const shape = new THREE.Shape();
+  shape.moveTo(-halfW, 0);
+  for (let i = 1; i <= segs; i++) {
+    const theta = Math.PI - (i / segs) * Math.PI;
+    shape.lineTo(Math.cos(theta) * halfW, Math.sin(theta) * archH);
+  }
+  shape.closePath();
+  const g = new THREE.ExtrudeGeometry(shape, { depth: lengthM, bevelEnabled: false, steps: 1 });
+  g.translate(0, 0, -lengthM * 0.5);
+  g.rotateY(Math.PI * 0.5 - angle);
+  g.translate(cx, yBase, cz);
+  return normalizeForMerge(g);
+}
+
+/**
+ * Builds a low hipped/pyramid roof for residential houses, villas & low-rise structures.
+ */
+function createHippedRoofGeo(
+  cx: number,
+  cz: number,
+  yBase: number,
+  lengthM: number,
+  widthM: number,
+  ridgeH: number,
+  angle: number
+): THREE.BufferGeometry {
+  const g = new THREE.ConeGeometry(Math.max(lengthM, widthM) * 0.62, ridgeH, 4);
+  g.rotateY(Math.PI * 0.25);
+  const scaleX = lengthM / Math.max(lengthM, widthM);
+  const scaleZ = widthM / Math.max(lengthM, widthM);
+  g.scale(scaleX * 1.12, 1, scaleZ * 1.12);
+  g.rotateY(-angle);
+  g.translate(cx, yBase + ridgeH * 0.5, cz);
+  return normalizeForMerge(g);
+}
+
 interface BuildingPickRecord {
   feature: OsmBuildingFeature;
   mesh: THREE.Mesh;
@@ -238,12 +322,20 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
   private floorTex: THREE.CanvasTexture | null = null;
   private roofTex: THREE.CanvasTexture | null = null;
   private solarTex: THREE.CanvasTexture | null = null;
+  private helipadTex: THREE.CanvasTexture | null = null;
+  private parkingDeckTex: THREE.CanvasTexture | null = null;
 
   private facadeMats: Partial<Record<FacadeArchetype, THREE.MeshStandardMaterial>> = {};
   private interiorSlabMat: THREE.MeshStandardMaterial | null = null;
   private coreMat: THREE.MeshStandardMaterial | null = null;
   private slabTrimMat: THREE.MeshStandardMaterial | null = null;
   private roofMat: THREE.MeshStandardMaterial | null = null;
+  private metalRoofMat: THREE.MeshStandardMaterial | null = null;
+  private terracottaRoofMat: THREE.MeshStandardMaterial | null = null;
+  private domeMat: THREE.MeshStandardMaterial | null = null;
+  private parkingRoofMat: THREE.MeshStandardMaterial | null = null;
+  private helipadMat: THREE.MeshStandardMaterial | null = null;
+  private crownFinMat: THREE.MeshStandardMaterial | null = null;
   private hvacMat: THREE.MeshStandardMaterial | null = null;
   private solarMat: THREE.MeshStandardMaterial | null = null;
   private skylightMat: THREE.MeshStandardMaterial | null = null;
@@ -310,27 +402,51 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
       google_emerald: createArchitecturalFacade('google_emerald', maxAnisotropy, 151),
       amazon_slate: createArchitecturalFacade('amazon_slate', maxAnisotropy, 163),
       oracle_charcoal: createArchitecturalFacade('oracle_charcoal', maxAnisotropy, 179),
+      apartments_warm: createArchitecturalFacade('apartments_warm', maxAnisotropy, 191),
+      industrial_metal: createArchitecturalFacade('industrial_metal', maxAnisotropy, 211),
+      data_center: createArchitecturalFacade('data_center', maxAnisotropy, 223),
+      institutional: createArchitecturalFacade('institutional', maxAnisotropy, 239),
+      parking_deck: createArchitecturalFacade('parking_deck', maxAnisotropy, 251),
+      station_canopy: createArchitecturalFacade('station_canopy', maxAnisotropy, 263),
+      sky_glass_dark: createArchitecturalFacade('sky_glass_dark', maxAnisotropy, 277),
     };
     this.floorTex = createInteriorFloorTexture(maxAnisotropy);
     this.roofTex = createRoofMembraneTexture(maxAnisotropy);
     this.solarTex = createSolarPanelTexture(maxAnisotropy);
+    this.helipadTex = createHelipadTexture(maxAnisotropy);
+    this.parkingDeckTex = createParkingDeckTexture(maxAnisotropy);
     this.actorAssets = createSharedActorAssets();
     this.trainAssets = createTrainCoachAssets();
 
     ALL_FACADE_ARCHETYPES.forEach((arch) => {
       const tex = this.facades![arch];
       if (!tex) return;
+      const isOpaqueMatte =
+        arch === 'itpl_phase1' ||
+        arch === 'itpl_vivanta' ||
+        arch === 'office_stone' ||
+        arch === 'apartments_warm' ||
+        arch === 'industrial_metal' ||
+        arch === 'institutional' ||
+        arch === 'parking_deck';
       this.facadeMats[arch] = new THREE.MeshStandardMaterial({
         color: 0xffffff,
         map: tex.colorMap,
         roughnessMap: tex.roughnessMap,
-        roughness: arch === 'itpl_phase1' || arch === 'itpl_vivanta' || arch === 'office_stone' ? 0.8 : 0.62,
-        metalness: arch === 'office_stone' || arch === 'itpl_phase1' || arch === 'itpl_vivanta' ? 0.12 : 0.24,
+        roughness: arch === 'sky_glass_dark' ? 0.36 : isOpaqueMatte ? 0.82 : 0.56,
+        metalness:
+          arch === 'industrial_metal' || arch === 'data_center'
+            ? 0.42
+            : arch === 'sky_glass_dark'
+            ? 0.38
+            : isOpaqueMatte
+            ? 0.1
+            : 0.24,
         emissive: new THREE.Color('#ffdca0'),
         emissiveMap: tex.emissiveMap,
         emissiveIntensity: 0.08,
         transparent: true,
-        opacity: 0.96,
+        opacity: isOpaqueMatte ? 0.99 : 0.96,
         side: THREE.DoubleSide,
         depthWrite: true,
       });
@@ -365,6 +481,48 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
       roughness: 0.88,
       metalness: 0.04,
       side: THREE.DoubleSide,
+    });
+
+    this.metalRoofMat = new THREE.MeshStandardMaterial({
+      color: '#9aa8b8',
+      roughness: 0.46,
+      metalness: 0.45,
+      side: THREE.DoubleSide,
+    });
+
+    this.terracottaRoofMat = new THREE.MeshStandardMaterial({
+      color: '#b86c52',
+      roughness: 0.84,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    });
+
+    this.domeMat = new THREE.MeshStandardMaterial({
+      color: '#ede5d4',
+      roughness: 0.42,
+      metalness: 0.16,
+      side: THREE.DoubleSide,
+    });
+
+    this.parkingRoofMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: this.parkingDeckTex,
+      roughness: 0.92,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    });
+
+    this.helipadMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: this.helipadTex,
+      roughness: 0.72,
+      metalness: 0.08,
+    });
+
+    this.crownFinMat = new THREE.MeshStandardMaterial({
+      color: '#334155',
+      roughness: 0.38,
+      metalness: 0.56,
     });
 
     this.hvacMat = new THREE.MeshStandardMaterial({
@@ -478,9 +636,22 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
       google_emerald: [],
       amazon_slate: [],
       oracle_charcoal: [],
+      apartments_warm: [],
+      industrial_metal: [],
+      data_center: [],
+      institutional: [],
+      parking_deck: [],
+      station_canopy: [],
+      sky_glass_dark: [],
     };
     const trimBucket: THREE.BufferGeometry[] = [];
     const roofBucket: THREE.BufferGeometry[] = [];
+    const metalRoofBucket: THREE.BufferGeometry[] = [];
+    const terracottaRoofBucket: THREE.BufferGeometry[] = [];
+    const domeBucket: THREE.BufferGeometry[] = [];
+    const parkingRoofBucket: THREE.BufferGeometry[] = [];
+    const helipadBucket: THREE.BufferGeometry[] = [];
+    const crownFinBucket: THREE.BufferGeometry[] = [];
     const interiorSlabBucket: THREE.BufferGeometry[] = [];
     const coreBucket: THREE.BufferGeometry[] = [];
     const hvacBucket: THREE.BufferGeometry[] = [];
@@ -498,11 +669,18 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
       if (ring.length < 3) continue;
 
       const layout = computeBuildingInteriorLayout(feat);
-      const arch = pickArchetype(feat);
+      const profile = classifyBuildingStructure(feat.properties);
+      const arch = profile.facadeArchetype;
       const isCore = feat.properties.isCore;
       const lobbyH = Math.min(layout.lobbyHeight, layout.totalHeight);
       const totalH = layout.totalHeight;
       const upperLevels = Math.max(0, layout.levels - 1);
+      const hasGlassLobby =
+        profile.typology !== 'industrial' &&
+        profile.typology !== 'parking' &&
+        profile.typology !== 'data_center' &&
+        profile.typology !== 'house' &&
+        profile.typology !== 'apartments';
 
       // Helper to offset geometry to exact park Mercator origin
       const place = (g: THREE.BufferGeometry) => {
@@ -510,36 +688,44 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
         return normalizeForMerge(g);
       };
 
-      // 1. Ground-floor lobby podium curtain wall with warm interior lighting
-      const lobbyGeo = createWallBandGeometry(layout.edges, 0.05, lobbyH, 11.5, lobbyH, 0);
-      facadeBuckets.lobby.push(place(lobbyGeo));
+      // 1. Ground floor: warm illuminated glass lobby for IT/retail/hotel towers; authentic facade for industrial/parking/data/residential
+      if (hasGlassLobby) {
+        const lobbyGeo = createWallBandGeometry(layout.edges, 0.05, lobbyH, 11.5, lobbyH, 0);
+        facadeBuckets.lobby.push(place(lobbyGeo));
+      } else {
+        const baseGeo = createWallBandGeometry(layout.edges, 0.05, lobbyH, 12.0, Math.max(3.6, lobbyH), 0);
+        facadeBuckets[arch].push(place(baseGeo));
+      }
 
       // Ground lobby slab floor
       interiorSlabBucket.push(place(createExtrudedSlab(ring, 0.08, 0.35)));
 
-      // 2. Upper multi-floor glass curtain-wall windows (exact floor count UV tiling!)
+      // 2. Upper multi-floor glass curtain-wall / typology facade
       if (upperLevels > 0 && totalH > lobbyH + 0.5) {
         const upperGeo = createWallBandGeometry(
           layout.edges,
           lobbyH,
           totalH,
-          12.5,
-          layout.floorHeight * 2, // 2 floors per tile!
+          profile.typology === 'industrial' ? 16.0 : 12.5,
+          layout.floorHeight * 2,
           0
         );
         facadeBuckets[arch].push(place(upperGeo));
       }
 
-      // 3. Projecting architectural horizontal floor slab spandrel bands & ground podium cornice
+      // 3. Projecting architectural horizontal floor slab spandrel bands & podium ledges
       const bandThickness = isCore ? 0.48 : 0.36;
-      if (upperLevels > 0) {
-        // Lobby cornice band
-        trimBucket.push(place(createWallBandGeometry(layout.edges, lobbyH - 0.35, lobbyH + 0.25, 10, 1, 0.28)));
-        // Every floor slab edge on mid-rise buildings, and every 2 floors on super-tall / complex 72-pt towers
+      if (upperLevels > 0 && profile.typology !== 'industrial') {
+        const lobbyOutset = profile.hasPodiumLedge ? 0.65 : 0.28;
+        trimBucket.push(place(createWallBandGeometry(layout.edges, lobbyH - 0.35, lobbyH + 0.3, 10, 1, lobbyOutset)));
+        if (profile.hasPodiumLedge && layout.levels >= 8) {
+          const podY = lobbyH + layout.floorHeight;
+          trimBucket.push(place(createWallBandGeometry(layout.edges, podY - 0.28, podY + 0.28, 10, 1, 0.52)));
+        }
         const isComplexRing = layout.edges.length > 24;
         const step = isComplexRing
           ? layout.levels > 24 ? 3 : 2
-          : layout.levels <= 16 ? 1 : layout.levels <= 28 ? 2 : 2;
+          : layout.levels <= 16 ? 1 : layout.levels <= 28 ? 2 : 3;
         const outset = isComplexRing ? 0.14 : 0.22;
         for (let lv = step; lv < layout.levels; lv += step) {
           const y = lobbyH + (lv - 1) * layout.floorHeight;
@@ -550,7 +736,11 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
       }
 
       // 4. Interior floor plates & central elevator core (visible through glass / cutaway / X-ray!)
-      if (isCore || layout.areaSqM >= 350) {
+      if (
+        (isCore || layout.areaSqM >= 350) &&
+        profile.typology !== 'industrial' &&
+        profile.typology !== 'house'
+      ) {
         const isHighRise = layout.levels >= 12;
         const slabStep = isCore
           ? (layout.levels <= 12 ? 1 : layout.levels <= 24 ? 2 : 3)
@@ -563,7 +753,6 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
             interiorSlabBucket.push(place(createExtrudedSlab(ring, y - 0.14, 0.28)));
           }
         }
-        // Central concrete elevator/stair core rising from lobby through roof
         coreBucket.push(
           place(
             createTranslatedBox(
@@ -578,27 +767,104 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
         );
       }
 
-      // 5. Roof membrane deck + architectural parapet perimeter wall
-      roofBucket.push(place(createExtrudedSlab(ring, totalH - 0.25, 0.35)));
-      const parapetH = isCore ? 1.35 : 0.78;
-      trimBucket.push(place(createWallBandGeometry(layout.edges, totalH, totalH + parapetH, 12, 2, 0.18)));
+      // 5. Real-life 3D ROOF SILHOUETTE tailored to each building's actual typology & principal axis!
+      const axis = computeFootprintPrincipalAxis(layout.ring);
+      const roofForm = profile.roofForm;
 
-      // 6. Detailed rooftop units strictly inside the OSM footprint
-      for (const u of layout.roofUnits) {
-        if (u.kind === 'penthouse') {
-          hvacBucket.push(place(createTranslatedBox(u.width, u.height, u.depth, u.x, totalH + 0.08, u.z)));
-          trimBucket.push(place(createTranslatedBox(u.width + 0.4, 0.32, u.depth + 0.4, u.x, totalH + u.height + 0.05, u.z)));
-        } else if (u.kind === 'skylight') {
-          skylightBucket.push(place(createTranslatedBox(u.width, u.height * 0.65, u.depth, u.x, totalH + 0.12, u.z)));
-          trimBucket.push(place(createTranslatedBox(u.width + 0.4, 0.25, u.depth + 0.4, u.x, totalH + 0.08, u.z)));
-        } else if (u.kind === 'solar') {
-          solarBucket.push(place(createTranslatedBox(u.width, 0.38, u.depth, u.x, totalH + 0.25, u.z)));
-        } else if (u.kind === 'cooling_tower') {
-          const g = new THREE.CylinderGeometry(u.depth * 0.46, u.depth * 0.5, u.height, 10);
-          g.translate(u.x, totalH + u.height * 0.5, u.z);
-          hvacBucket.push(place(g));
-        } else {
-          hvacBucket.push(place(createTranslatedBox(u.width, u.height, u.depth, u.x, totalH + 0.08, u.z)));
+      if (roofForm === 'open_deck') {
+        parkingRoofBucket.push(place(createExtrudedSlab(ring, totalH - 0.25, 0.35)));
+      } else {
+        roofBucket.push(place(createExtrudedSlab(ring, totalH - 0.25, 0.35)));
+      }
+      trimBucket.push(place(createWallBandGeometry(layout.edges, totalH, totalH + profile.parapetHeightM, 12, 2, 0.18)));
+
+      if (roofForm === 'pitched_gable') {
+        const ridgeH = Math.min(8.5, Math.max(2.4, axis.widthM * 0.18));
+        metalRoofBucket.push(place(createGableRoofGeo(axis.cx, axis.cz, totalH + 0.05, axis.lengthM * 0.98, axis.widthM * 0.98, ridgeH, axis.angle)));
+      } else if (roofForm === 'hipped_house') {
+        const ridgeH = Math.min(3.4, Math.max(1.6, axis.widthM * 0.22));
+        terracottaRoofBucket.push(place(createHippedRoofGeo(axis.cx, axis.cz, totalH + 0.05, axis.lengthM * 0.98, axis.widthM * 0.98, ridgeH, axis.angle)));
+      } else if (roofForm === 'barrel_vault') {
+        const archH = Math.min(11.0, Math.max(3.2, axis.widthM * 0.2));
+        metalRoofBucket.push(place(createBarrelVaultGeo(axis.cx, axis.cz, totalH + 0.1, axis.lengthM * 0.96, axis.widthM * 0.94, archH, axis.angle)));
+        // Translucent skylight rib band crowning the barrel vault center
+        const rib = new THREE.BoxGeometry(axis.lengthM * 0.88, 0.65, Math.max(1.8, axis.widthM * 0.18));
+        rib.rotateY(-axis.angle);
+        rib.translate(axis.cx, totalH + archH - 0.1, axis.cz);
+        skylightBucket.push(place(rib));
+      } else if (roofForm === 'dome_classical') {
+        // Stepped drum + grand classical dome + finial spire (e.g., Infosys Mysuru GEC2, temples, heritage halls)
+        const domeR = Math.min(18, Math.max(4.5, Math.min(layout.core.width * 1.15, Math.min(axis.widthM, axis.lengthM) * 0.28)));
+        const drumH = Math.min(5.5, Math.max(2.2, domeR * 0.34));
+        const drum = new THREE.CylinderGeometry(domeR * 1.04, domeR * 1.08, drumH, 16);
+        drum.translate(layout.core.x, totalH + drumH * 0.5, layout.core.z);
+        domeBucket.push(place(drum));
+        const hemi = new THREE.SphereGeometry(domeR, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5);
+        hemi.translate(layout.core.x, totalH + drumH, layout.core.z);
+        domeBucket.push(place(hemi));
+        const spire = new THREE.ConeGeometry(domeR * 0.1, domeR * 0.55, 8);
+        spire.translate(layout.core.x, totalH + drumH + domeR + domeR * 0.25, layout.core.z);
+        crownFinBucket.push(place(spire));
+      } else if (roofForm === 'atrium_skylight') {
+        const sw = Math.min(28, Math.max(9, axis.lengthM * 0.42));
+        const sd = Math.min(18, Math.max(6, axis.widthM * 0.38));
+        const sh = Math.min(5.2, Math.max(2.2, sd * 0.26));
+        const frame = new THREE.BoxGeometry(sw + 0.8, 0.7, sd + 0.8);
+        frame.rotateY(-axis.angle);
+        frame.translate(axis.cx, totalH + 0.4, axis.cz);
+        crownFinBucket.push(place(frame));
+        skylightBucket.push(place(createGableRoofGeo(axis.cx, axis.cz, totalH + 0.65, sw, sd, sh, axis.angle)));
+      } else if (roofForm === 'tiered_tower') {
+        // Skyscraper setback crown + dark mechanical louver band + vertical sky-fins!
+        const crownH = Math.min(8.5, Math.max(3.6, totalH * 0.08));
+        const cw = Math.max(6, axis.lengthM * 0.56);
+        const cd = Math.max(6, axis.widthM * 0.56);
+        const mechBand = new THREE.BoxGeometry(cw, crownH * 0.52, cd);
+        mechBand.rotateY(-axis.angle);
+        mechBand.translate(layout.core.x, totalH + crownH * 0.26, layout.core.z);
+        crownFinBucket.push(place(mechBand));
+        const crownCap = new THREE.BoxGeometry(cw * 0.82, crownH * 0.58, cd * 0.82);
+        crownCap.rotateY(-axis.angle);
+        crownCap.translate(layout.core.x, totalH + crownH * 0.75, layout.core.z);
+        trimBucket.push(place(crownCap));
+        if (profile.hasCrownFins) {
+          for (const sx of [-1, 1]) {
+            const fin = new THREE.BoxGeometry(0.6, crownH + 2.8, cd * 0.92);
+            fin.translate(sx * cw * 0.48, 0, 0);
+            fin.rotateY(-axis.angle);
+            fin.translate(layout.core.x, totalH + (crownH + 2.4) * 0.5, layout.core.z);
+            crownFinBucket.push(place(fin));
+          }
+        }
+        // Iconic circular rooftop helipad 'H' on flat-topped skyscrapers >= 22 floors
+        if (profile.hasHelipad) {
+          const padR = Math.min(9.5, Math.max(5.5, cd * 0.36));
+          const pad = new THREE.CylinderGeometry(padR, padR, 0.32, 24);
+          pad.translate(layout.core.x, totalH + crownH * 1.06, layout.core.z);
+          helipadBucket.push(place(pad));
+        }
+      }
+
+      // 6. Detailed rooftop units strictly inside the OSM footprint (only on roofs that support flat units!)
+      if (profile.allowsFlatRoofUnits) {
+        for (const u of layout.roofUnits) {
+          if (u.kind === 'penthouse') {
+            if (roofForm === 'tiered_tower') continue; // Tiered crown replaces generic box penthouse
+            hvacBucket.push(place(createTranslatedBox(u.width, u.height, u.depth, u.x, totalH + 0.08, u.z)));
+            trimBucket.push(place(createTranslatedBox(u.width + 0.4, 0.32, u.depth + 0.4, u.x, totalH + u.height + 0.05, u.z)));
+          } else if (u.kind === 'skylight') {
+            if (roofForm === 'atrium_skylight') continue;
+            skylightBucket.push(place(createTranslatedBox(u.width, u.height * 0.65, u.depth, u.x, totalH + 0.12, u.z)));
+            trimBucket.push(place(createTranslatedBox(u.width + 0.4, 0.25, u.depth + 0.4, u.x, totalH + 0.08, u.z)));
+          } else if (u.kind === 'solar' && profile.hasSolar) {
+            solarBucket.push(place(createTranslatedBox(u.width, 0.38, u.depth, u.x, totalH + 0.25, u.z)));
+          } else if (u.kind === 'cooling_tower' && profile.hasChillers) {
+            const g = new THREE.CylinderGeometry(u.depth * 0.46, u.depth * 0.5, u.height, 10);
+            g.translate(u.x, totalH + u.height * 0.5, u.z);
+            hvacBucket.push(place(g));
+          } else if (profile.hasChillers) {
+            hvacBucket.push(place(createTranslatedBox(u.width, u.height, u.depth, u.x, totalH + 0.08, u.z)));
+          }
         }
       }
 
@@ -760,6 +1026,12 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
     addMerged(interiorSlabBucket, this.interiorSlabMat, 1);
     addMerged(coreBucket, this.coreMat, 1);
     addMerged(roofBucket, this.roofMat, 2);
+    addMerged(metalRoofBucket, this.metalRoofMat, 3);
+    addMerged(terracottaRoofBucket, this.terracottaRoofMat, 3);
+    addMerged(domeBucket, this.domeMat, 3);
+    addMerged(parkingRoofBucket, this.parkingRoofMat, 2);
+    addMerged(helipadBucket, this.helipadMat, 4);
+    addMerged(crownFinBucket, this.crownFinMat, 3);
     addMerged(trimBucket, this.slabTrimMat, 2);
     addMerged(hvacBucket, this.hvacMat, 3);
     addMerged(solarBucket, this.solarMat, 3);
@@ -1156,11 +1428,19 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
       }
       m.needsUpdate = true;
     });
-    if (this.roofMat) {
-      this.roofMat.transparent = mode !== 'glass';
-      this.roofMat.opacity = mode === 'glass' ? 1 : mode === 'cutaway' ? 0.28 : 0.12;
-      this.roofMat.depthWrite = mode === 'glass';
-      this.roofMat.needsUpdate = true;
+    const roofMats = [
+      this.roofMat,
+      this.metalRoofMat,
+      this.terracottaRoofMat,
+      this.domeMat,
+      this.parkingRoofMat,
+    ];
+    for (const rm of roofMats) {
+      if (!rm) continue;
+      rm.transparent = mode !== 'glass';
+      rm.opacity = mode === 'glass' ? 1 : mode === 'cutaway' ? 0.28 : 0.12;
+      rm.depthWrite = mode === 'glass';
+      rm.needsUpdate = true;
     }
     if (this.interiorSlabMat) {
       this.interiorSlabMat.color.set(mode === 'glass' ? '#ffffff' : '#f8e9c4');
@@ -1270,11 +1550,19 @@ export class MapBuildingsCustomLayer implements maplibregl.CustomLayerInterface 
     this.floorTex?.dispose();
     this.roofTex?.dispose();
     this.solarTex?.dispose();
+    this.helipadTex?.dispose();
+    this.parkingDeckTex?.dispose();
     Object.values(this.facadeMats).forEach((m) => m?.dispose());
     this.interiorSlabMat?.dispose();
     this.coreMat?.dispose();
     this.slabTrimMat?.dispose();
     this.roofMat?.dispose();
+    this.metalRoofMat?.dispose();
+    this.terracottaRoofMat?.dispose();
+    this.domeMat?.dispose();
+    this.parkingRoofMat?.dispose();
+    this.helipadMat?.dispose();
+    this.crownFinMat?.dispose();
     this.hvacMat?.dispose();
     this.solarMat?.dispose();
     this.skylightMat?.dispose();

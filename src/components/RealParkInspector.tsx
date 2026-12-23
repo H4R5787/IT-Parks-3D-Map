@@ -394,7 +394,7 @@ export const RealParkInspector: React.FC<RealParkInspectorProps> = ({
             >
               {label}
               {active && (
-                <span className="absolute inset-x-0 bottom-0 h-[2px] bg-slate-900" aria-hidden="true" />
+                <span className="absolute inset-x-0 bottom-0 h-[2px] bg-sky-600" aria-hidden="true" />
               )}
             </button>
           );
@@ -419,7 +419,7 @@ export const RealParkInspector: React.FC<RealParkInspectorProps> = ({
                   : 'Search company, floor, building...'
               }
               aria-label={tab === 'buildings' ? 'Filter buildings in park' : 'Search verified companies'}
-              className="w-full rounded-md border border-slate-200 bg-slate-50/80 py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 transition-colors focus:border-slate-400 focus:bg-white focus:outline-none"
+              className="h-8 w-full rounded-md border border-slate-200 bg-slate-50/70 pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 transition-colors focus:border-sky-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-600/15"
             />
           </div>
         )}
@@ -471,8 +471,10 @@ export const RealParkInspector: React.FC<RealParkInspectorProps> = ({
                       type="button"
                       onClick={() => onSelectBuilding(bld)}
                       aria-pressed={isSelected}
-                      className={`-mx-2 flex w-[calc(100%+16px)] items-center gap-2.5 rounded-md px-2 py-2.5 text-left transition-colors cursor-pointer ${
-                        isSelected ? 'bg-slate-100' : 'hover:bg-slate-50'
+                      className={`-mx-2 flex w-[calc(100%+16px)] items-center gap-2.5 rounded-md px-2.5 py-2.5 text-left transition-colors duration-150 cursor-pointer ${
+                        isSelected
+                          ? 'bg-sky-50/80 ring-1 ring-inset ring-sky-600/15'
+                          : 'hover:bg-slate-50/90'
                       }`}
                     >
                       <span

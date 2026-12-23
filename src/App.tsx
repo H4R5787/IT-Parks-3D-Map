@@ -268,8 +268,8 @@ export default function App() {
 
   return (
     <div className="flex h-screen w-full flex-col overflow-hidden bg-slate-50 text-slate-900">
-      {/* Top Bar Contract: 3 clean single-row zones */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-slate-200/90 bg-white px-5 lg:gap-8">
+      {/* Top Bar Contract: 3 balanced single-row zones */}
+      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-slate-200/90 bg-white px-3.5 sm:px-5 lg:h-14 lg:gap-8">
         <a
           href="#top"
           onClick={(e) => {
@@ -278,9 +278,18 @@ export default function App() {
             setLayout('split');
             setInspectorOpen(true);
           }}
-          className="text-[15px] font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2.5 text-[14.5px] font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
         >
-          Campus3D Atlas
+          <span
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-slate-950 text-sky-400 shadow-sm"
+            aria-hidden="true"
+          >
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z" />
+              <path d="M12 12 4 7.5M12 12l8-4.5M12 12v9" strokeOpacity="0.65" />
+            </svg>
+          </span>
+          <span>Campus3D Atlas</span>
         </a>
 
         <nav
@@ -293,13 +302,13 @@ export default function App() {
               setViewMode('parks');
               setLayout('split');
             }}
-            className={`relative flex h-full cursor-pointer items-center transition-colors whitespace-nowrap shrink-0 ${
-              viewMode === 'parks' ? 'text-slate-900 font-semibold' : 'hover:text-slate-900'
+            className={`relative flex h-full cursor-pointer items-center transition-colors duration-150 whitespace-nowrap shrink-0 ${
+              viewMode === 'parks' ? 'text-slate-950 font-semibold' : 'hover:text-slate-900'
             }`}
           >
             IT Parks 3D Map
             {viewMode === 'parks' && (
-              <span className="absolute inset-x-0 bottom-0 h-[2px] bg-slate-900" aria-hidden="true" />
+              <span className="absolute inset-x-0 bottom-0 h-[2px] bg-sky-600" aria-hidden="true" />
             )}
           </button>
           <button
@@ -308,38 +317,41 @@ export default function App() {
               setViewMode('buildings');
               setLayout('split');
             }}
-            className={`relative flex h-full cursor-pointer items-center transition-colors whitespace-nowrap shrink-0 ${
-              viewMode === 'buildings' ? 'text-slate-900 font-semibold' : 'hover:text-slate-900'
+            className={`relative flex h-full cursor-pointer items-center transition-colors duration-150 whitespace-nowrap shrink-0 ${
+              viewMode === 'buildings' ? 'text-slate-950 font-semibold' : 'hover:text-slate-900'
             }`}
           >
             Exploded buildings
             {viewMode === 'buildings' && (
-              <span className="absolute inset-x-0 bottom-0 h-[2px] bg-slate-900" aria-hidden="true" />
+              <span className="absolute inset-x-0 bottom-0 h-[2px] bg-sky-600" aria-hidden="true" />
             )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setInspectorOpen((prev) => !prev)}
-            className="hidden h-full cursor-pointer items-center gap-1.5 text-slate-500 transition-colors hover:text-slate-900 whitespace-nowrap shrink-0 lg:inline-flex"
-          >
-            {inspectorOpen ? (
-              <PanelRightClose className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <PanelRightOpen className="h-4 w-4" aria-hidden="true" />
-            )}
-            {viewMode === 'parks' ? 'Park details' : 'Building guide'}
           </button>
         </nav>
 
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setInspectorOpen((prev) => !prev)}
+            aria-pressed={inspectorOpen}
+            className="hidden h-8 cursor-pointer items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors duration-150 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0 lg:inline-flex"
+          >
+            {inspectorOpen ? (
+              <PanelRightClose className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+            ) : (
+              <PanelRightOpen className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+            )}
+            {viewMode === 'parks' ? 'Park details' : 'Building guide'}
+          </button>
+
           <a
             href={headerMapsUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-slate-900 px-3 text-xs font-medium text-white transition-colors duration-150 hover:bg-slate-800 whitespace-nowrap shrink-0"
           >
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-            Open in Google Maps
+            <span className="sm:hidden">Maps</span>
+            <span className="hidden sm:inline">Open in Google Maps</span>
           </a>
         </div>
       </header>
@@ -351,15 +363,15 @@ export default function App() {
           aria-label={viewMode === 'parks' ? 'IT parks directory' : 'Company campus directory'}
           className={`${
             mobileTab === 'list' ? 'flex w-full' : 'hidden'
-          } min-h-0 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex lg:w-[272px]`}
+          } min-h-0 shrink-0 flex-col border-r border-slate-200/90 bg-white lg:flex lg:w-[276px]`}
         >
           {/* Mobile mode switcher inside directory */}
-          <div className="flex gap-1 border-b border-slate-200 bg-slate-50 p-1.5 lg:hidden">
+          <div className="flex gap-1 border-b border-slate-200/90 bg-slate-50 p-1.5 lg:hidden">
             <button
               type="button"
               onClick={() => setViewMode('parks')}
-              className={`flex-1 rounded px-2 py-1.5 text-xs font-medium cursor-pointer ${
-                viewMode === 'parks' ? 'bg-slate-900 text-white' : 'text-slate-700'
+              className={`flex-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                viewMode === 'parks' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               IT Parks Map
@@ -367,8 +379,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => setViewMode('buildings')}
-              className={`flex-1 rounded px-2 py-1.5 text-xs font-medium cursor-pointer ${
-                viewMode === 'buildings' ? 'bg-slate-900 text-white' : 'text-slate-700'
+              className={`flex-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                viewMode === 'buildings' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               Exploded 3D
@@ -377,7 +389,7 @@ export default function App() {
 
           {viewMode === 'parks' ? (
             <>
-              <div className="space-y-2.5 border-b border-slate-200 p-3">
+              <div className="space-y-2 border-b border-slate-200/80 bg-slate-50/50 p-3">
                 <div className="relative">
                   <Search
                     className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
@@ -389,7 +401,7 @@ export default function App() {
                     onChange={(e) => setParkSearchQuery(e.target.value)}
                     placeholder="Search ITPL, Discoverer, TCS..."
                     aria-label="Search IT parks, buildings, and companies"
-                    className="w-full rounded-md border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:bg-white focus:outline-none"
+                    className="h-8 w-full rounded-md border border-slate-200 bg-white pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 transition-colors focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
                   />
                 </div>
 
@@ -398,7 +410,7 @@ export default function App() {
                     value={parkStateFilter}
                     onChange={(e) => handleStateFilterChange(e.target.value)}
                     aria-label="Filter IT parks by state"
-                    className="w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:border-slate-400 focus:outline-none"
+                    className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-800 transition-colors focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
                   >
                     <option value="All">All states &amp; UTs ({PARK_STATES.length})</option>
                     {PARK_STATES.map(([state, count]) => (
@@ -413,7 +425,7 @@ export default function App() {
                       value={parkCityFilter}
                       onChange={(e) => setParkCityFilter(e.target.value)}
                       aria-label="Filter IT parks by city"
-                      className="flex-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:border-slate-400 focus:outline-none"
+                      className="h-8 flex-1 rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-800 transition-colors focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
                     >
                       <option value="All">All cities</option>
                       {availableParkCities.map((city) => (
@@ -428,7 +440,7 @@ export default function App() {
                         type="button"
                         onClick={handleResetParkFilters}
                         aria-label="Reset IT park filters"
-                        className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer whitespace-nowrap"
+                        className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
                       >
                         <RotateCcw className="h-3 w-3" aria-hidden="true" />
                         Reset
@@ -438,14 +450,14 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between border-b border-slate-100 px-3 py-1.5 text-[11px] text-slate-500">
+              <div className="flex items-center justify-between border-b border-slate-200/70 bg-white px-4 py-2 text-[11px] text-slate-500">
                 <span>
-                  <span className="font-mono-tabular font-semibold text-slate-800">
+                  <span className="font-mono-tabular font-semibold text-slate-900">
                     {filteredParks.length}
                   </span>{' '}
                   {filteredParks.length === 1 ? 'IT park' : 'IT parks'}
                 </span>
-                <span>{PARK_STATES.length} states &amp; UTs</span>
+                <span className="tabular-nums">{PARK_STATES.length} states &amp; UTs</span>
               </div>
 
               <div className="min-h-0 flex-1 overflow-y-auto studio-scroll divide-y divide-slate-100">
@@ -476,19 +488,33 @@ export default function App() {
                         type="button"
                         onClick={() => handleSelectPark(park.id)}
                         aria-pressed={isSelected}
-                        className={`flex w-full flex-col gap-0.5 px-4 py-3 text-left transition-colors cursor-pointer ${
-                          isSelected ? 'bg-slate-100/90' : 'hover:bg-slate-50'
+                        className={`flex w-full flex-col gap-0.5 px-4 py-3 text-left transition-colors duration-150 cursor-pointer ${
+                          isSelected
+                            ? 'bg-sky-50/75 ring-1 ring-inset ring-sky-600/15'
+                            : 'hover:bg-slate-50/90'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="truncate text-[12.5px] font-semibold tracking-tight text-slate-900">
-                            {park.shortName}
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span
+                              className={`h-1.5 w-1.5 shrink-0 rounded-full transition-colors ${
+                                isSelected ? 'bg-sky-600' : 'bg-slate-300'
+                              }`}
+                              aria-hidden="true"
+                            />
+                            <span
+                              className={`truncate text-[12.5px] tracking-tight ${
+                                isSelected ? 'font-semibold text-slate-950' : 'font-medium text-slate-900'
+                              }`}
+                            >
+                              {park.shortName}
+                            </span>
                           </span>
-                          <span className="shrink-0 font-mono-tabular text-[10.5px] font-medium text-slate-500">
+                          <span className="shrink-0 font-mono-tabular text-[10px] font-medium text-slate-500">
                             {stats.buildings > 0 ? `${stats.named} named` : 'Satellite'}
                           </span>
                         </div>
-                        <div className="truncate text-[11px] text-slate-500">
+                        <div className="truncate pl-3.5 text-[11px] text-slate-500">
                           {park.city}, {park.state}
                           <span aria-hidden="true" className="mx-1 text-slate-300">·</span>
                           {stats.buildings > 0 ? `${stats.buildings} blds` : `${stats.roads} roads`}
@@ -499,7 +525,7 @@ export default function App() {
                             </>
                           )}
                         </div>
-                        <div className="mt-0.5 truncate text-[10.5px] text-slate-400">
+                        <div className="mt-0.5 truncate pl-3.5 text-[10.5px] text-slate-400">
                           {park.verifiedCompanies.slice(0, 4).join(', ')}
                         </div>
                       </button>
@@ -508,23 +534,23 @@ export default function App() {
                 )}
               </div>
 
-              <div className="border-t border-slate-200 bg-white p-3">
+              <div className="border-t border-slate-200/80 bg-slate-50/60 p-3">
                 <button
                   type="button"
                   onClick={() => {
                     setViewMode('buildings');
                     setLayout('split');
                   }}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 transition-colors hover:border-slate-300 hover:bg-slate-100 cursor-pointer"
+                  className="flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-xs font-medium text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:border-slate-300 hover:bg-slate-50 cursor-pointer"
                 >
-                  <Box className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Box className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
                   Exploded buildings · {CAMPUSES.length}
                 </button>
               </div>
             </>
           ) : (
             <>
-              <div className="space-y-2.5 border-b border-slate-200 p-3">
+              <div className="space-y-2 border-b border-slate-200/80 bg-slate-50/50 p-3">
                 <div className="relative">
                   <Search
                     className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
@@ -536,7 +562,7 @@ export default function App() {
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search TCS, Wipro, Pune..."
                     aria-label="Search corporate campuses"
-                    className="w-full rounded-md border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:bg-white focus:outline-none"
+                    className="h-8 w-full rounded-md border border-slate-200 bg-white pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 transition-colors focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
                   />
                 </div>
 
@@ -545,7 +571,7 @@ export default function App() {
                     value={cityFilter}
                     onChange={(e) => handleCityChange(e.target.value)}
                     aria-label="Filter by city"
-                    className="flex-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:border-slate-400 focus:outline-none"
+                    className="h-8 flex-1 rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-800 transition-colors focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
                   >
                     <option value="All">All cities</option>
                     {CITY_HUBS.slice(1).map((hub) => (
@@ -560,7 +586,7 @@ export default function App() {
                       type="button"
                       onClick={handleResetFilters}
                       aria-label="Reset filters"
-                      className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer whitespace-nowrap"
+                      className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
                     >
                       <RotateCcw className="h-3 w-3" aria-hidden="true" />
                       Reset
@@ -572,10 +598,10 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setCompanyFilter('All')}
-                    className={`rounded px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                       companyFilter === 'All'
                         ? 'bg-slate-900 text-white'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                        : 'bg-white text-slate-700 ring-1 ring-inset ring-slate-200 hover:bg-slate-50'
                     }`}
                   >
                     All
@@ -585,10 +611,10 @@ export default function App() {
                       key={co}
                       type="button"
                       onClick={() => setCompanyFilter(co)}
-                      className={`rounded px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                         companyFilter === co
                           ? 'bg-slate-900 text-white'
-                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          : 'bg-white text-slate-700 ring-1 ring-inset ring-slate-200 hover:bg-slate-50'
                       }`}
                     >
                       {co === 'Tech Mahindra' ? 'TechM' : co}
@@ -597,9 +623,9 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between border-b border-slate-100 px-3 py-1.5 text-[11px] text-slate-500">
+              <div className="flex items-center justify-between border-b border-slate-200/70 bg-white px-4 py-2 text-[11px] text-slate-500">
                 <span>
-                  <span className="font-mono-tabular font-semibold text-slate-800">
+                  <span className="font-mono-tabular font-semibold text-slate-900">
                     {filteredCampuses.length}
                   </span>{' '}
                   {filteredCampuses.length === 1 ? 'campus' : 'campuses'}
@@ -630,17 +656,19 @@ export default function App() {
                         type="button"
                         onClick={() => handleSelectCampus(campus)}
                         aria-pressed={isSelected}
-                        className={`flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition-colors cursor-pointer ${
-                          isSelected ? 'bg-slate-100' : 'hover:bg-slate-50'
+                        className={`flex w-full items-start gap-2.5 px-4 py-2.5 text-left transition-colors duration-150 cursor-pointer ${
+                          isSelected
+                            ? 'bg-sky-50/75 ring-1 ring-inset ring-sky-600/15'
+                            : 'hover:bg-slate-50/90'
                         }`}
                       >
                         <span
-                          className="mt-1 h-2.5 w-2.5 shrink-0 rounded-sm"
+                          className="mt-1 h-2.5 w-2.5 shrink-0 rounded-[3px]"
                           style={{ backgroundColor: campus.brandColor }}
                           aria-hidden="true"
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-[12.5px] font-semibold text-slate-900">
+                          <div className="truncate text-[12.5px] font-semibold tracking-tight text-slate-900">
                             {campus.shortLabel}
                           </div>
                           <div className="mt-0.5 truncate text-[11px] text-slate-500">
@@ -710,6 +738,7 @@ export default function App() {
               onToggleExpand={() =>
                 setLayout((prev) => (prev === 'studio' ? 'split' : 'studio'))
               }
+              onSetLayout={setLayout}
             />
           )}
         </div>
@@ -721,9 +750,9 @@ export default function App() {
             mobileGuideOpen
               ? 'flex w-full'
               : inspectorOpen
-              ? 'hidden lg:flex lg:w-[324px] xl:w-[360px]'
+              ? 'hidden lg:flex lg:w-[328px] xl:w-[360px]'
               : 'hidden'
-          } min-h-0 shrink-0 flex-col border-l border-slate-200 bg-white`}
+          } min-h-0 shrink-0 flex-col border-l border-slate-200/90 bg-white`}
         >
           {viewMode === 'parks' ? (
             selectedDataset ? (
@@ -752,7 +781,7 @@ export default function App() {
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="flex h-14 shrink-0 items-center justify-around border-t border-slate-200 bg-white lg:hidden"
+        className="flex h-12 shrink-0 items-center justify-around border-t border-slate-200/90 bg-white lg:hidden"
       >
         <button
           type="button"
@@ -760,10 +789,10 @@ export default function App() {
             setMobileGuideOpen(false);
             setMobileTab('3d');
           }}
-          className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium cursor-pointer ${
+          className={`flex h-full flex-1 flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium transition-colors cursor-pointer ${
             !mobileGuideOpen && mobileTab === '3d'
-              ? 'text-slate-900 font-semibold'
-              : 'text-slate-500'
+              ? 'text-sky-700 font-semibold'
+              : 'text-slate-500 hover:text-slate-900'
           }`}
         >
           <MapIcon className="h-4 w-4" aria-hidden="true" />
@@ -775,8 +804,8 @@ export default function App() {
           onClick={() => {
             setMobileGuideOpen(true);
           }}
-          className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium cursor-pointer ${
-            mobileGuideOpen ? 'text-slate-900 font-semibold' : 'text-slate-500'
+          className={`flex h-full flex-1 flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium transition-colors cursor-pointer ${
+            mobileGuideOpen ? 'text-sky-700 font-semibold' : 'text-slate-500 hover:text-slate-900'
           }`}
         >
           <Building2 className="h-4 w-4" aria-hidden="true" />
@@ -789,14 +818,14 @@ export default function App() {
             setMobileGuideOpen(false);
             setMobileTab('list');
           }}
-          className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium cursor-pointer ${
+          className={`flex h-full flex-1 flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium transition-colors cursor-pointer ${
             !mobileGuideOpen && mobileTab === 'list'
-              ? 'text-slate-900 font-semibold'
-              : 'text-slate-500'
+              ? 'text-sky-700 font-semibold'
+              : 'text-slate-500 hover:text-slate-900'
           }`}
         >
           <List className="h-4 w-4" aria-hidden="true" />
-          <span>Parks</span>
+          <span>{viewMode === 'parks' ? 'Parks' : 'Campuses'}</span>
         </button>
       </nav>
     </div>

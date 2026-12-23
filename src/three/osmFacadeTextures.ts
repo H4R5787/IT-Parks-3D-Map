@@ -22,7 +22,14 @@ export type FacadeArchetype =
   | 'red_sandstone'
   | 'google_emerald'
   | 'amazon_slate'
-  | 'oracle_charcoal';
+  | 'oracle_charcoal'
+  | 'apartments_warm'
+  | 'industrial_metal'
+  | 'data_center'
+  | 'institutional'
+  | 'parking_deck'
+  | 'station_canopy'
+  | 'sky_glass_dark';
 
 function hash2d(x: number, y: number, seed: number): number {
   const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453123;
@@ -234,6 +241,104 @@ export function createArchitecturalFacade(
       spandrelRatio: 0.26,
       glassAlpha: 0.78,
     },
+    // Warm cream/terracotta plaster apartments with horizontal balcony bands & sliding doors
+    apartments_warm: {
+      glassTop: '#b8cdd9',
+      glassMid: '#5f7e91',
+      glassBot: '#324857',
+      spandrel: '#dfd3c3',
+      mullion: '#b8aa97',
+      interiorWall: '#f5ece0',
+      interiorCeil: '#faf6ef',
+      cols: 4,
+      rows: 2,
+      spandrelRatio: 0.42,
+      glassAlpha: 0.86,
+    },
+    // Corrugated steel/aluminum industrial warehouse & factory cladding with high-bay clerestory windows
+    industrial_metal: {
+      glassTop: '#c6d5e0',
+      glassMid: '#7d92a3',
+      glassBot: '#4c5b69',
+      spandrel: '#aeb7c0',
+      mullion: '#7d8894',
+      interiorWall: '#d6dce2',
+      interiorCeil: '#e6eaee',
+      cols: 8,
+      rows: 2,
+      spandrelRatio: 0.62,
+      glassAlpha: 0.96,
+    },
+    // Sleek hyperscale data center insulated slate panels & silver ventilation louvers
+    data_center: {
+      glassTop: '#566575',
+      glassMid: '#3c4854',
+      glassBot: '#28313a',
+      spandrel: '#475569',
+      mullion: '#64748b',
+      interiorWall: '#334155',
+      interiorCeil: '#475569',
+      cols: 6,
+      rows: 2,
+      spandrelRatio: 0.56,
+      glassAlpha: 0.98,
+    },
+    // Sandstone / ivory precast institutional schools, colleges, hospitals & classical halls
+    institutional: {
+      glassTop: '#afc6d6',
+      glassMid: '#5c7c94',
+      glassBot: '#344c5e',
+      spandrel: '#e2d9c8',
+      mullion: '#c2b7a3',
+      interiorWall: '#f5f1e8',
+      interiorCeil: '#fcfaf5',
+      cols: 5,
+      rows: 2,
+      spandrelRatio: 0.4,
+      glassAlpha: 0.84,
+    },
+    // Open-deck multi-level concrete car park (MLCP) with horizontal barrier bands
+    parking_deck: {
+      glassTop: '#334155',
+      glassMid: '#1f2937',
+      glassBot: '#0f172a',
+      spandrel: '#cbd5e1',
+      mullion: '#94a3b8',
+      interiorWall: '#1e293b',
+      interiorCeil: '#334155',
+      cols: 3,
+      rows: 2,
+      spandrelRatio: 0.46,
+      glassAlpha: 0.94,
+    },
+    // Bright steel-truss transit station & exhibition hall glazed concourse
+    station_canopy: {
+      glassTop: '#d4e6f1',
+      glassMid: '#85a8bf',
+      glassBot: '#46677d',
+      spandrel: '#dde3ea',
+      mullion: '#64748b',
+      interiorWall: '#eef4f8',
+      interiorCeil: '#f8fbfd',
+      cols: 5,
+      rows: 2,
+      spandrelRatio: 0.28,
+      glassAlpha: 0.72,
+    },
+    // Ultra-modern high-rise Grade-A sapphire-slate curtain wall skyscraper glass
+    sky_glass_dark: {
+      glassTop: '#7aa7cc',
+      glassMid: '#264b6e',
+      glassBot: '#132a40',
+      spandrel: '#374759',
+      mullion: '#6e8399',
+      interiorWall: '#dce7f2',
+      interiorCeil: '#eef4fa',
+      cols: 6,
+      rows: 2,
+      spandrelRatio: 0.18,
+      glassAlpha: 0.78,
+    },
   }[archetype];
 
   const cCanvas = document.createElement('canvas');
@@ -403,21 +508,61 @@ export function createArchitecturalFacade(
         cctx.fillRect(gx, gy + gh * 0.66, gw, 2);
       }
 
-      // Night interior illumination mask
+      // Extra real-world facade details for new architectural archetypes
+      if (archetype === 'apartments_warm') {
+        // Horizontal projecting balcony rail slab line
+        cctx.fillStyle = '#bfb19d';
+        cctx.fillRect(px, (r + 1) * rh - 18, cw, 16);
+        cctx.fillStyle = 'rgba(241,245,249,0.55)';
+        cctx.fillRect(gx + 2, (r + 1) * rh - 30, gw - 4, 12);
+      } else if (archetype === 'industrial_metal') {
+        // Corrugated vertical steel ribs across cladding
+        cctx.fillStyle = 'rgba(15,23,42,0.12)';
+        for (let rx = px; rx < px + cw; rx += 8) {
+          cctx.fillRect(rx, r * rh, 2, spandrelH);
+        }
+        // Subtle roller shutter bay stripe on ground row
+        if (r === 1 && c % 4 === 0) {
+          cctx.fillStyle = '#64748b';
+          cctx.fillRect(px + 6, r * rh + spandrelH * 0.45, cw * 0.85, rh * 0.55);
+        }
+      } else if (archetype === 'data_center') {
+        // Crisp horizontal acoustic intake louver slats
+        cctx.fillStyle = 'rgba(15,23,42,0.55)';
+        for (let ly = gy + 4; ly < gy + gh - 4; ly += 7) {
+          cctx.fillRect(gx + 2, ly, gw - 4, 3);
+        }
+      } else if (archetype === 'parking_deck') {
+        // Subtle vertical concrete column & dark open car-bay shadows
+        cctx.fillStyle = '#cbd5e1';
+        cctx.fillRect(px, r * rh, 12, rh);
+        cctx.fillStyle = 'rgba(255,255,255,0.22)';
+        cctx.fillRect(px, wy - 14, cw, 3);
+      }
+      // Night interior illumination mask (disabled for industrial/data/parking exterior shells!)
       const litRoll = hash2d(c + 19, r + 11, seed + 3.1);
-      if (archetype === 'lobby') {
+      if (archetype === 'data_center') {
+        if (c === 0 && r === 0) {
+          ectx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+          ectx.fillRect(gx + 6, gy + 6, 8, 8);
+        }
+      } else if (archetype === 'industrial_metal' || archetype === 'parking_deck') {
+        if (r === 0 && litRoll > 0.55) {
+          ectx.fillStyle = 'rgba(254, 243, 199, 0.28)';
+          ectx.fillRect(gx + 4, gy + 4, gw - 8, gh * 0.5);
+        }
+      } else if (archetype === 'lobby') {
         ectx.fillStyle = 'rgba(255, 224, 158, 0.96)';
         ectx.fillRect(gx + 3, gy + 3, gw - 6, gh - 6);
         ectx.fillStyle = 'rgba(255, 248, 220, 0.8)';
         ectx.fillRect(gx + 8, gy + 8, gw - 16, 12);
       } else if (archetype === 'retail_glass' || archetype === 'itpl_retail' || litRoll > 0.30) {
-        const isWarm = litRoll > 0.52 || archetype === 'retail_glass' || archetype === 'itpl_retail' || archetype === 'itpl_vivanta';
-        const intensity = 0.56 + Math.min(0.42, (litRoll - 0.3) * 0.72);
+        const isWarm = litRoll > 0.52 || archetype === 'retail_glass' || archetype === 'itpl_retail' || archetype === 'itpl_vivanta' || archetype === 'apartments_warm';
+        const intensity = archetype === 'apartments_warm' ? 0.38 : 0.56 + Math.min(0.42, (litRoll - 0.3) * 0.72);
         ectx.fillStyle = isWarm
           ? `rgba(255, 218, 138, ${intensity.toFixed(2)})`
           : `rgba(164, 214, 255, ${(intensity * 0.88).toFixed(2)})`;
         ectx.fillRect(gx + 4, gy + 4, gw - 8, gh - 8);
-        // Dark ceiling shadow and desk silhouettes inside glowing window
         ectx.fillStyle = 'rgba(0, 0, 0, 0.34)';
         ectx.fillRect(gx + 4, gy + 4, gw - 8, 8);
         ectx.fillRect(gx + 8, gy + gh - 20, gw * 0.38, 16);
@@ -472,7 +617,9 @@ export function pickBuildingFacadeArchetype(props: {
   isCore?: boolean;
   color?: string;
 }): FacadeArchetype {
-  const n = props.name.toLowerCase();
+  const n = (props.name || '').toLowerCase();
+  const bt = (props.btype || '').toLowerCase();
+  const lv = Math.max(1, props.levels || 1);
   if (n.includes('victor')) return 'itpl_victor';
   if (n.includes('vivanta')) return 'itpl_vivanta';
   if (n.includes('park square')) return 'itpl_retail';
@@ -494,18 +641,29 @@ export function pickBuildingFacadeArchetype(props: {
   ) {
     return 'itpl_sez_silver';
   }
+  if (n.includes('gec2') || n.includes('gec 2') || /school|college|university|hospital|temple|church|mosque|fire_station|civic|public/.test(bt)) {
+    return 'institutional';
+  }
+  if (bt === 'train_station' || bt === 'transportation' || /\b(hall\s*\d+|exhibition|convention|station)\b/.test(n)) {
+    return n.includes('biswa bangla') ? 'sky_glass_dark' : 'station_canopy';
+  }
+  if (/data\s*cent|datacenter|nxtra|yotta|colt data|sify data/.test(n)) return 'data_center';
+  if (/industrial|warehouse|shed|factory|stable|carport/.test(bt) || /\b(dairy|plant|factory|warehouse|godown)\b/.test(n)) {
+    return 'industrial_metal';
+  }
+  if (/parking|garage/.test(bt) || /\b(mlcp|parking|srr\d+)\b/.test(n)) return 'parking_deck';
   if (n.includes('garima') || (props.color && /b35c44|c97a5e/i.test(props.color))) return 'red_sandstone';
   if (n.includes('ananta') || n.includes('google') || n.includes('divyasree omega')) return 'google_emerald';
   if (n.includes('amazon') || n.includes('hyd13')) return 'amazon_slate';
   if (n.includes('oracle') || n.includes('elnath') || n.includes('electra')) return 'oracle_charcoal';
-  if (props.btype === 'retail' || n.includes('mall') || n.includes('concourse')) return 'retail_glass';
-  if (props.btype === 'hotel' || n.includes('taj') || n.includes('den') || n.includes('hilton')) return 'office_stone';
-  if (props.btype === 'residential' || props.btype === 'apartments' || props.btype === 'dormitory' || props.btype === 'house') {
-    return 'office_stone';
+  if (props.btype === 'retail' || n.includes('mall') || n.includes('concourse') || n.includes('avenue of stars')) return 'retail_glass';
+  if (/hotel|taj|den|hilton|marriott|hyatt/.test(bt + ' ' + n)) return lv >= 14 ? 'sky_glass_dark' : 'office_stone';
+  if (/residential|apartments|dormitory|house|detached|bungalow|villa/.test(bt)) {
+    return n.includes('lodha world') ? 'sky_glass_dark' : 'apartments_warm';
   }
   if (props.color && /0d9488|0f766e|14b8a6|10b981|2e7d|1f6e|16a34a/i.test(props.color)) return 'it_teal';
-  if (!props.isCore) return props.levels >= 6 ? 'itpl_sez_silver' : 'office_stone';
-  return 'it_blue';
+  if (!props.isCore) return lv >= 14 ? 'sky_glass_dark' : lv >= 6 ? 'itpl_sez_silver' : 'office_stone';
+  return lv >= 16 ? 'sky_glass_dark' : 'it_blue';
 }
 
 /**
@@ -619,3 +777,71 @@ export function createRoofMembraneTexture(maxAnisotropy = 4): THREE.CanvasTextur
   tex.anisotropy = maxAnisotropy;
   return tex;
 }
+
+/**
+ * Generates an authentic circular rooftop helipad decal texture with yellow aiming circle and white 'H'.
+ */
+export function createHelipadTexture(maxAnisotropy = 4): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const c = size * 0.5;
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = '#334155';
+  ctx.beginPath();
+  ctx.arc(c, c, 114, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.arc(c, c, 94, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(c - 42, c - 52, 18, 104);
+  ctx.fillRect(c + 24, c - 52, 18, 104);
+  ctx.fillRect(c - 42, c - 10, 84, 20);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+/**
+ * Generates a concrete multi-level car park (MLCP) rooftop deck texture with parking bay lines.
+ */
+export function createParkingDeckTexture(maxAnisotropy = 4): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#6b7280';
+  ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.72)';
+  ctx.lineWidth = 4;
+  for (let x = 24; x < size; x += 32) {
+    ctx.beginPath();
+    ctx.moveTo(x, 12);
+    ctx.lineTo(x, 96);
+    ctx.moveTo(x, 160);
+    ctx.lineTo(x, 244);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([12, 10]);
+  ctx.beginPath();
+  ctx.moveTo(0, 128);
+  ctx.lineTo(size, 128);
+  ctx.stroke();
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+

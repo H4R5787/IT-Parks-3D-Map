@@ -58,20 +58,20 @@ export const BuildingInspector: React.FC<BuildingInspectorProps> = ({ campus }) 
       </div>
 
       {/* Content */}
-      <div className="flex flex-1 flex-col gap-5 p-4">
+      <div className="flex flex-1 flex-col gap-5 px-5 py-4">
         {/* Heading + quiet unboxed metadata */}
         <div>
-          <p className="text-xs font-medium text-slate-500">
+          <p className="text-[11.5px] font-medium text-slate-500">
             <span>{campus.company}</span>
-            <span aria-hidden="true" className="mx-1.5">·</span>
+            <span aria-hidden="true" className="mx-1.5 text-slate-300">·</span>
             <span>{campus.city}</span>
-            <span aria-hidden="true" className="mx-1.5">·</span>
+            <span aria-hidden="true" className="mx-1.5 text-slate-300">·</span>
             <span className="font-mono-tabular">Built {campus.yearOpened}</span>
           </p>
-          <h2 className="mt-1 text-base font-semibold leading-snug text-slate-900">
+          <h2 className="mt-1.5 text-[17px] font-semibold leading-snug tracking-tight text-slate-900">
             {campus.name}
           </h2>
-          <p className="mt-1 flex items-start gap-1.5 text-xs text-slate-600">
+          <p className="mt-1.5 flex items-start gap-1.5 text-xs leading-relaxed text-slate-500">
             <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
             <span>{campus.address}</span>
           </p>
@@ -83,16 +83,16 @@ export const BuildingInspector: React.FC<BuildingInspectorProps> = ({ campus }) 
             href={buildGoogleMapsUrl(campus.lat, campus.lng, campus.name)}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
+            className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md bg-slate-900 px-3 text-xs font-medium text-white transition-colors hover:bg-slate-800 whitespace-nowrap"
           >
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-            Open in Google Maps
+            Google Maps
           </a>
           <a
             href={buildStreetViewUrl(campus.lat, campus.lng)}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap"
           >
             <Compass className="h-3.5 w-3.5" aria-hidden="true" />
             Street View
@@ -100,55 +100,55 @@ export const BuildingInspector: React.FC<BuildingInspectorProps> = ({ campus }) 
         </div>
 
         {/* Description */}
-        <div className="space-y-2 border-t border-slate-100 pt-4">
-          <h3 className="text-xs font-semibold text-slate-900">How the building looks</h3>
-          <p className="text-[13px] leading-relaxed text-slate-600">{campus.description}</p>
-          <p className="text-[11px] text-slate-500">{campus.previewCaption}</p>
+        <div className="space-y-2 border-t border-slate-200/70 pt-4">
+          <h3 className="text-xs font-semibold text-slate-900">Architectural overview</h3>
+          <p className="text-[12.5px] leading-relaxed text-slate-600">{campus.description}</p>
+          <p className="text-[11px] leading-relaxed text-slate-500">{campus.previewCaption}</p>
         </div>
 
         {/* Key Dimensions Grid (single-level subtle dividers, tabular numerals) */}
-        <div className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-slate-100 pt-4 text-xs">
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-slate-200/70 pt-4 text-xs">
           <div>
-            <div className="text-slate-500">Footprint</div>
-            <div className="mt-0.5 font-mono-tabular font-semibold text-slate-900">
+            <dt className="text-[11px] text-slate-500">Footprint</dt>
+            <dd className="mt-0.5 font-mono-tabular font-semibold text-slate-900">
               {campus.dimensions.width}m × {campus.dimensions.depth}m
-            </div>
+            </dd>
           </div>
           <div>
-            <div className="text-slate-500">Height</div>
-            <div className="mt-0.5 font-mono-tabular font-semibold text-slate-900">
+            <dt className="text-[11px] text-slate-500">Height</dt>
+            <dd className="mt-0.5 font-mono-tabular font-semibold text-slate-900">
               {campus.dimensions.height}m ({campus.dimensions.floors} fl)
-            </div>
+            </dd>
           </div>
           <div>
-            <div className="text-slate-500">Built-up area</div>
-            <div className="mt-0.5 font-mono-tabular font-semibold text-slate-900">
+            <dt className="text-[11px] text-slate-500">Built-up area</dt>
+            <dd className="mt-0.5 font-mono-tabular font-semibold text-slate-900">
               {stats.formattedArea}
-            </div>
+            </dd>
           </div>
           <div>
-            <div className="text-slate-500">Floor-to-floor</div>
-            <div className="mt-0.5 font-mono-tabular font-semibold text-slate-900">
+            <dt className="text-[11px] text-slate-500">Floor-to-floor</dt>
+            <dd className="mt-0.5 font-mono-tabular font-semibold text-slate-900">
               {stats.floorToFloorHeightM}m avg
-            </div>
+            </dd>
           </div>
           <div className="col-span-2">
-            <div className="text-slate-500">Reference coordinates</div>
-            <div className="mt-0.5 font-mono-tabular text-[11px] font-medium text-slate-800">
+            <dt className="text-[11px] text-slate-500">Reference coordinates</dt>
+            <dd className="mt-0.5 font-mono-tabular text-[11px] font-medium text-slate-700">
               {formatCoordinates(campus.lat, campus.lng)}
-            </div>
+            </dd>
           </div>
-        </div>
+        </dl>
 
         {/* Signature architectural features */}
-        <div className="space-y-2 border-t border-slate-100 pt-4">
+        <div className="space-y-2 border-t border-slate-200/70 pt-4">
           <h3 className="text-xs font-semibold text-slate-900">
             Facade features · {campus.architecturalStyle}
           </h3>
-          <ul className="space-y-1.5 text-[12.5px] leading-snug text-slate-600">
+          <ul className="space-y-1.5 text-[12px] leading-snug text-slate-600">
             {campus.signatureFeatures.map((feat, idx) => (
               <li key={idx} className="flex gap-2">
-                <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-slate-400" aria-hidden="true" />
+                <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-sky-500" aria-hidden="true" />
                 <span>{feat}</span>
               </li>
             ))}
@@ -156,7 +156,7 @@ export const BuildingInspector: React.FC<BuildingInspectorProps> = ({ campus }) 
         </div>
 
         {/* Floor-by-floor stack */}
-        <div className="space-y-2 border-t border-slate-100 pt-4">
+        <div className="space-y-2 border-t border-slate-200/70 pt-4">
           <h3 className="text-xs font-semibold text-slate-900">Level breakdown</h3>
           <div className="divide-y divide-slate-100">
             {campus.floorPrograms.map((fp, idx) => (
@@ -166,7 +166,7 @@ export const BuildingInspector: React.FC<BuildingInspectorProps> = ({ campus }) 
                 </span>
                 <div>
                   <div className="font-medium text-slate-900">{fp.label}</div>
-                  <div className="mt-0.5 text-[11.5px] text-slate-500">{fp.notes}</div>
+                  <div className="mt-0.5 text-[11.5px] leading-snug text-slate-500">{fp.notes}</div>
                 </div>
               </div>
             ))}
@@ -174,8 +174,8 @@ export const BuildingInspector: React.FC<BuildingInspectorProps> = ({ campus }) 
         </div>
 
         {/* Sustainability */}
-        <div className="border-t border-slate-100 pt-4 pb-2 text-xs text-slate-600">
-          <span className="font-semibold text-slate-800">Climate design: </span>
+        <div className="border-t border-slate-200/70 pt-4 pb-2 text-xs leading-relaxed text-slate-600">
+          <span className="font-semibold text-slate-900">Climate design: </span>
           {campus.sustainabilityNote}
         </div>
       </div>

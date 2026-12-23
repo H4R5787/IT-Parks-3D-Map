@@ -24,6 +24,7 @@ import {
   type ExactBuildingViewMode,
 } from '../three/osmExactBuildingBuilder';
 import { buildGoogleMapsUrl, computeCameraDistanceForBuilding } from '../utils/campusUtils';
+import { detectSoftwareWebGL } from '../utils/webglEnv';
 
 type StudioCamPreset = 'hero' | 'inside' | 'plan' | 'lobby' | 'side' | 'roof';
 
@@ -154,6 +155,8 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
   const [camPreset, setCamPreset] = useState<StudioCamPreset>('hero');
   const [dockOpen, setDockOpen] = useState<boolean>(true);
   const [stats, setStats] = useState({ desks: 0, rooms: 0, roof: 0, levels: feature.properties.levels });
+  const [contextLost, setContextLost] = useState<boolean>(false);
+  const [mountKey, setMountKey] = useState<number>(0);
   const [notice, setNotice] = useState('');
 
   const engineRef = useRef<{
@@ -182,16 +185,8 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
     const container = mountRef.current;
     if (!container) return;
 
-    const isSoftwareGl = (() => {
-      const probe = document.createElement('canvas');
-      const gl = probe.getContext('webgl2') || probe.getContext('webgl');
-      if (!gl) return true;
-      const ext = gl.getExtension('WEBGL_debug_renderer_info');
-      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-      const gpu = String(gl.getParameter(param));
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
-      return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-    })();
+    const isSoftwareGl = detectSoftwareWebGL();
+    setContextLost(false);
 
     const scene = new THREE.Scene();
     const lc = LIGHT_CFG.daylight;
@@ -202,11 +197,17 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
     const h = Math.max(200, container.clientHeight);
     const camera = new THREE.PerspectiveCamera(40, w / h, 0.5, 1600);
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      powerPreference: 'high-performance',
-      preserveDrawingBuffer: true,
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl,
+        powerPreference: 'default',
+        preserveDrawingBuffer: false,
+      });
+    } catch {
+      setContextLost(true);
+      return;
+    }
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = lc.exp;
@@ -389,6 +390,17 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
 
     requestRender();
 
+    const onLost = (e: Event) => {
+      e.preventDefault();
+      setContextLost(true);
+    };
+    const onRestored = () => {
+      setContextLost(false);
+      requestRender();
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onRestored);
+
     const ro = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const nw = Math.max(120, Math.floor(entry.contentRect.width));
@@ -409,15 +421,18 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
       controls.removeEventListener('start', onStart);
       controls.removeEventListener('change', onChange);
       controls.dispose();
+      renderer.domElement.removeEventListener('webglcontextlost', onLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onRestored);
       disposeModel();
       groundGeo.dispose();
       groundMat.dispose();
       envTex.dispose();
       renderer.dispose();
+      renderer.forceContextLoss();
       if (renderer.domElement.parentNode === container) container.removeChild(renderer.domElement);
       engineRef.current = null;
     };
-  }, []);
+  }, [mountKey]);
 
   // Rebuild model when switching selected building
   useEffect(() => {
@@ -537,30 +552,48 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
 
   return (
     <div
-      className="relative flex h-full w-full flex-col overflow-hidden bg-slate-200 select-none"
+      className="relative flex h-full w-full flex-col overflow-hidden bg-slate-900 select-none"
       data-testid="osm-building-3d-studio"
       data-building={props.id}
       data-view-mode={viewMode}
     >
       <div ref={mountRef} className="h-full w-full cursor-grab active:cursor-grabbing" />
 
+      {contextLost && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/92 p-6 text-center text-white backdrop-blur-sm">
+          <div className="max-w-xs space-y-3">
+            <p className="text-sm font-semibold tracking-tight">3D viewport paused</p>
+            <p className="text-xs leading-relaxed text-slate-300">
+              Your browser reclaimed the graphics context while rendering multiple 3D views. Restore the building studio to continue.
+            </p>
+            <button
+              type="button"
+              onClick={() => setMountKey((k) => k + 1)}
+              className="inline-flex h-8 items-center justify-center rounded-md bg-sky-500 px-3.5 text-xs font-semibold text-slate-950 transition-colors hover:bg-sky-400 cursor-pointer"
+            >
+              Restore 3D view
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Non-overlapping Top Overlay Bar */}
-      <div className="pointer-events-none absolute inset-x-3.5 top-3.5 z-10 flex items-start justify-between gap-2">
+      <div className="pointer-events-none absolute inset-x-3 top-3 sm:inset-x-4 sm:top-4 z-10 flex items-start justify-between gap-2">
         {/* Top-Left Building Spec Badge */}
         <div
-          className={`pointer-events-none min-w-0 flex-1 max-w-sm rounded-lg border px-3 py-2 shadow-md ${
+          className={`pointer-events-none min-w-0 max-w-sm rounded-xl border px-3.5 py-2.5 backdrop-blur-md shadow-xl transition-colors duration-200 ${
             isDark
-              ? 'border-slate-700 bg-slate-900/92 text-slate-50'
-              : 'border-slate-200 bg-white/95 text-slate-900'
+              ? 'border-white/14 bg-slate-950/76 text-slate-50'
+              : 'border-slate-900/10 bg-white/90 text-slate-900'
           }`}
         >
           <div className="flex items-center gap-2">
             <span
-              className="h-2.5 w-2.5 shrink-0 rounded-sm"
+              className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
               style={{ backgroundColor: props.color }}
               aria-hidden="true"
             />
-            <h2 className="truncate text-sm font-semibold tracking-tight whitespace-nowrap">
+            <h2 className="truncate text-[13.5px] font-semibold tracking-tight whitespace-nowrap">
               {Array.from(
                 new Set(
                   (props.name || 'Mapped Building')
@@ -569,10 +602,10 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
                     .filter(Boolean)
                 )
               ).join(' · ')}{' '}
-              · Exact 3D Interior
+              · 3D Interior
             </h2>
           </div>
-          <p className={`mt-0.5 truncate text-[11px] font-mono-tabular ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+          <p className={`mt-0.5 truncate text-[10.5px] font-mono-tabular ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
             {props.widthM}×{props.depthM}m · {stats.levels} fl · {stats.desks} desks/fl · {stats.rooms} rooms · {stats.roof} roof units
           </p>
         </div>
@@ -585,7 +618,7 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
             <button
               type="button"
               onClick={onBackToMap}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-slate-900 px-2.5 text-xs font-medium text-white shadow-md hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-950/90 px-3 text-[11px] font-medium text-white border border-white/14 backdrop-blur-md shadow-xl transition-colors hover:bg-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               Back to map
@@ -596,10 +629,10 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
             type="button"
             onClick={handleSnapshot}
             aria-label="Export 3D building snapshot"
-            className={`hidden sm:inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium shadow-md whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`hidden sm:inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium backdrop-blur-md shadow-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               isDark
-                ? 'border-slate-700 bg-slate-900/92 text-slate-100 hover:bg-slate-800'
-                : 'border-slate-200 bg-white/95 text-slate-800 hover:bg-slate-100'
+                ? 'border-white/14 bg-slate-950/76 text-slate-100 hover:bg-slate-900'
+                : 'border-slate-900/10 bg-white/90 text-slate-800 hover:bg-white'
             }`}
           >
             <Camera className="h-3.5 w-3.5" aria-hidden="true" />
@@ -610,10 +643,10 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
             href={buildGoogleMapsUrl(props.cy, props.cx, `${props.name} ${parkMeta.shortName}`)}
             target="_blank"
             rel="noopener noreferrer"
-            className={`hidden md:inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium shadow-md whitespace-nowrap shrink-0 ${
+            className={`hidden md:inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium backdrop-blur-md shadow-xl transition-colors whitespace-nowrap shrink-0 ${
               isDark
-                ? 'border-slate-700 bg-slate-900/92 text-slate-100 hover:bg-slate-800'
-                : 'border-slate-200 bg-white/95 text-slate-800 hover:bg-slate-100'
+                ? 'border-white/14 bg-slate-950/76 text-slate-100 hover:bg-slate-900'
+                : 'border-slate-900/10 bg-white/90 text-slate-800 hover:bg-white'
             }`}
           >
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -625,10 +658,10 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
               type="button"
               onClick={onToggleExpand}
               aria-label={isExpanded ? 'Exit full screen' : 'Expand 3D interior'}
-              className={`inline-flex h-8 items-center gap-1 rounded-md border px-2 text-xs font-medium shadow-md shrink-0 cursor-pointer ${
+              className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium backdrop-blur-md shadow-xl transition-colors shrink-0 cursor-pointer ${
                 isDark
-                  ? 'border-slate-700 bg-slate-900/92 text-slate-100 hover:bg-slate-800'
-                  : 'border-slate-200 bg-white/95 text-slate-800 hover:bg-slate-100'
+                  ? 'border-white/14 bg-slate-950/76 text-slate-100 hover:bg-slate-900'
+                  : 'border-slate-900/10 bg-white/90 text-slate-800 hover:bg-white'
               }`}
             >
               {isExpanded ? <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" /> : <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />}
@@ -638,7 +671,7 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
       </div>
 
       {notice && (
-        <div role="status" className="pointer-events-none absolute top-14 right-3.5 z-20 rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white shadow">
+        <div role="status" className="pointer-events-none absolute top-16 right-4 z-20 rounded-md border border-white/12 bg-slate-950/88 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-md shadow-lg">
           {notice}
         </div>
       )}
@@ -649,7 +682,7 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
           type="button"
           onClick={() => setDockOpen((p) => !p)}
           aria-expanded={dockOpen}
-          className="pointer-events-auto mb-1 inline-flex items-center gap-1 rounded-t-md border border-slate-700/80 bg-slate-900/92 px-2.5 py-0.5 text-[11px] font-medium text-slate-200 hover:text-white cursor-pointer"
+          className="pointer-events-auto mb-1.5 inline-flex items-center gap-1 rounded-md border border-white/12 bg-slate-950/72 px-2.5 py-0.5 text-[10.5px] font-medium text-slate-200 backdrop-blur-md transition-colors hover:bg-slate-900 hover:text-white cursor-pointer"
         >
           {dockOpen ? (
             <>
@@ -657,17 +690,17 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
             </>
           ) : (
             <>
-              <ChevronUp className="h-3 w-3" aria-hidden="true" /> Show controls
+              <ChevronUp className="h-3 w-3" aria-hidden="true" /> Controls
             </>
           )}
         </button>
 
         {dockOpen && (
-          <div className="pointer-events-auto flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto rounded-lg border border-slate-700/80 bg-slate-900/94 px-2 py-1 text-slate-100 shadow-lg">
+          <div className="no-scrollbar pointer-events-auto flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-xl border border-white/14 bg-slate-950/82 px-2 py-1 text-slate-100 shadow-2xl backdrop-blur-md">
             {/* Explode Floors */}
-            <label className="flex shrink-0 items-center gap-1 text-[10.5px] font-medium text-slate-200 whitespace-nowrap">
+            <label className="flex shrink-0 items-center gap-1 text-[10px] font-medium text-slate-200 whitespace-nowrap">
               <Layers className="h-3 w-3 text-sky-400" aria-hidden="true" />
-              <span>Explode</span>
+              <span className="hidden sm:inline">Explode</span>
               <input
                 type="range"
                 min={0}
@@ -676,17 +709,17 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
                 value={explode}
                 onChange={(e) => setExplode(parseFloat(e.target.value))}
                 aria-label="Explode building floors"
-                className="studio-slider w-12"
+                className="studio-slider w-11"
               />
               <span className="w-6 text-right font-mono-tabular text-[10px] text-slate-300">
                 {Math.round(explode * 100)}%
               </span>
             </label>
 
-            <span className="h-4 w-px shrink-0 bg-slate-700" aria-hidden="true" />
+            <span className="h-3.5 w-px shrink-0 bg-white/14" aria-hidden="true" />
 
             {/* Floor Slicer */}
-            <label className="flex shrink-0 items-center gap-1 text-[10.5px] font-medium text-slate-200 whitespace-nowrap">
+            <label className="flex shrink-0 items-center gap-1 text-[10px] font-medium text-slate-200 whitespace-nowrap">
               <span>Fl</span>
               <select
                 aria-label="Slice building up to floor"
@@ -695,25 +728,25 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
                   const v = e.target.value;
                   setSliceFloor(v === 'all' ? null : parseInt(v, 10));
                 }}
-                className="rounded bg-slate-800 px-1 py-1 text-[10.5px] text-slate-100 focus:outline-none cursor-pointer"
+                className="rounded-md bg-white/8 px-1 py-1 text-[10px] text-slate-100 focus:outline-none cursor-pointer"
               >
-                <option value="all">All ({stats.levels})</option>
-                <option value="0">Lobby</option>
+                <option value="all" className="bg-slate-900 text-white">All ({stats.levels})</option>
+                <option value="0" className="bg-slate-900 text-white">Lobby</option>
                 {Array.from({ length: Math.max(0, stats.levels - 1) }).map((_, i) => (
-                  <option key={i + 1} value={String(i + 1)}>
+                  <option key={i + 1} value={String(i + 1)} className="bg-slate-900 text-white">
                     F1–{i + 2}
                   </option>
                 ))}
               </select>
             </label>
 
-            <span className="h-4 w-px shrink-0 bg-slate-700" aria-hidden="true" />
+            <span className="h-3.5 w-px shrink-0 bg-white/14" aria-hidden="true" />
 
             {/* Facade / Interior View Mode */}
-            <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-slate-800 p-0.5" role="group" aria-label="Building facade view">
+            <div className="flex shrink-0 items-center gap-0.5 rounded-lg bg-white/6 p-0.5" role="group" aria-label="Building facade view">
               {(
                 [
-                  { id: 'cutaway', label: 'Cutaway' },
+                  { id: 'cutaway', label: 'Cut' },
                   { id: 'glass', label: 'Glass' },
                   { id: 'xray', label: 'X-Ray' },
                   { id: 'blueprint', label: 'BP' },
@@ -723,8 +756,8 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
                   key={m.id}
                   type="button"
                   onClick={() => setViewMode(m.id)}
-                  className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium cursor-pointer whitespace-nowrap ${
-                    viewMode === m.id ? 'bg-sky-500 text-slate-950' : 'text-slate-300 hover:text-white'
+                  className={`rounded-md px-1.5 py-1 text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    viewMode === m.id ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-300 hover:text-white'
                   }`}
                 >
                   {m.label}
@@ -732,16 +765,16 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
               ))}
             </div>
 
-            <span className="h-4 w-px shrink-0 bg-slate-700" aria-hidden="true" />
+            <span className="h-3.5 w-px shrink-0 bg-white/14" aria-hidden="true" />
 
             {/* Lighting */}
-            <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-slate-800 p-0.5" role="group" aria-label="Lighting">
+            <div className="flex shrink-0 items-center gap-0.5 rounded-lg bg-white/6 p-0.5" role="group" aria-label="Lighting">
               <button
                 type="button"
                 onClick={() => setLighting('daylight')}
                 aria-label="Daylight"
-                className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10.5px] font-medium cursor-pointer whitespace-nowrap ${
-                  lighting === 'daylight' ? 'bg-amber-100 text-slate-900' : 'text-slate-300 hover:text-white'
+                className={`inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[10.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  lighting === 'daylight' ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-300 hover:text-white'
                 }`}
               >
                 <Sun className="h-3 w-3" aria-hidden="true" /> Day
@@ -750,8 +783,8 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
                 type="button"
                 onClick={() => setLighting('golden')}
                 aria-label="Golden hour"
-                className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10.5px] font-medium cursor-pointer whitespace-nowrap ${
-                  lighting === 'golden' ? 'bg-amber-300 text-slate-950' : 'text-slate-300 hover:text-white'
+                className={`inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[10.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  lighting === 'golden' ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-300 hover:text-white'
                 }`}
               >
                 <Sunset className="h-3 w-3" aria-hidden="true" /> Gold
@@ -760,18 +793,18 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
                 type="button"
                 onClick={() => setLighting('night')}
                 aria-label="Night"
-                className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10.5px] font-medium cursor-pointer whitespace-nowrap ${
-                  lighting === 'night' ? 'bg-indigo-400 text-slate-950' : 'text-slate-300 hover:text-white'
+                className={`inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[10.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  lighting === 'night' ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-300 hover:text-white'
                 }`}
               >
                 <Moon className="h-3 w-3" aria-hidden="true" /> Night
               </button>
             </div>
 
-            <span className="h-4 w-px shrink-0 bg-slate-700" aria-hidden="true" />
+            <span className="h-3.5 w-px shrink-0 bg-white/14" aria-hidden="true" />
 
             {/* Camera Angles */}
-            <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-slate-800 p-0.5" role="group" aria-label="Camera angle">
+            <div className="flex shrink-0 items-center gap-0.5 rounded-lg bg-white/6 p-0.5" role="group" aria-label="Camera angle">
               {(
                 [
                   { id: 'hero', label: 'Hero' },
@@ -785,8 +818,8 @@ export const OsmBuilding3DStudio: React.FC<OsmBuilding3DStudioProps> = ({
                   key={c.id}
                   type="button"
                   onClick={() => handleCam(c.id)}
-                  className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium cursor-pointer whitespace-nowrap ${
-                    camPreset === c.id ? 'bg-slate-100 text-slate-900' : 'text-slate-300 hover:text-white'
+                  className={`rounded-md px-1.5 py-1 text-[10.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    camPreset === c.id ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-300 hover:text-white'
                   }`}
                 >
                   {c.label}

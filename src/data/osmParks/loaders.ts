@@ -15,7 +15,7 @@ export interface LazyParkEntry {
 
 export const LAZY_OSM_PARKS: Record<string, LazyParkEntry> = {
   'embassy-techvillage-blr': {
-    stats: { buildings: 366, named: 22, roads: 210, walkways: 64, greens: 25 },
+    stats: { buildings: 365, named: 22, roads: 210, walkways: 64, greens: 25 },
     load: () => import('./embassy-techvillage.json').then((mod) => mod.default as unknown as OsmParkDataset),
   },
   'embassy-golflinks-blr': {
@@ -35,7 +35,7 @@ export const LAZY_OSM_PARKS: Record<string, LazyParkEntry> = {
     load: () => import('./rmz-ecoworld.json').then((mod) => mod.default as unknown as OsmParkDataset),
   },
   'cessna-business-park-blr': {
-    stats: { buildings: 147, named: 22, roads: 203, walkways: 32, greens: 15 },
+    stats: { buildings: 144, named: 22, roads: 203, walkways: 32, greens: 15 },
     load: () => import('./cessna-business-park.json').then((mod) => mod.default as unknown as OsmParkDataset),
   },
   'global-village-blr': {
@@ -255,7 +255,7 @@ export const LAZY_OSM_PARKS: Record<string, LazyParkEntry> = {
     load: () => import('./giga-space-pune.json').then((mod) => mod.default as unknown as OsmParkDataset),
   },
   'cerebrum-it-park-pune': {
-    stats: { buildings: 169, named: 4, roads: 110, walkways: 0, greens: 7 },
+    stats: { buildings: 168, named: 4, roads: 110, walkways: 0, greens: 7 },
     load: () => import('./cerebrum-it-park-pune.json').then((mod) => mod.default as unknown as OsmParkDataset),
   },
   'commerzone-yerawada-pune': {

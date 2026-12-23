@@ -13,6 +13,7 @@ interface CampusExplodedWorkspaceProps {
   layout: WorkspaceLayout;
   mobileTab: MobileTab;
   onToggleExpand: () => void;
+  onSetLayout?: (layout: WorkspaceLayout) => void;
 }
 
 function isReliableHeroFeature(feat: OsmBuildingFeature | undefined | null): feat is OsmBuildingFeature {
@@ -30,11 +31,18 @@ export const CampusExplodedWorkspace: React.FC<CampusExplodedWorkspaceProps> = (
   layout,
   mobileTab,
   onToggleExpand,
+  onSetLayout,
 }) => {
   const [dataset, setDataset] = useState<OsmParkDataset | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [selectedBuildingId, setSelectedBuildingId] = useState<string | null>(null);
   const [modelMode, setModelMode] = useState<'osm' | 'showcase'>('osm');
+  const [mapMountReady, setMapMountReady] = useState<boolean>(false);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setMapMountReady(true), 160);
+    return () => window.clearTimeout(t);
+  }, []);
 
   const entry = CAMPUS_OSM_MAPS[campus.id];
 
@@ -152,7 +160,7 @@ export const CampusExplodedWorkspace: React.FC<CampusExplodedWorkspaceProps> = (
         <button
           type="button"
           onClick={() => setSelectedBuildingId(heroFeature.properties.id)}
-          className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 bg-white/95 px-2 text-xs font-medium text-slate-800 shadow-md hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-900/10 bg-white/90 px-2.5 text-[11px] font-medium text-slate-800 backdrop-blur-md shadow-xl transition-colors hover:bg-white whitespace-nowrap shrink-0 cursor-pointer"
           title={`Return to ${campus.shortLabel}`}
         >
           <RotateCcw className="h-3 w-3" aria-hidden="true" />
@@ -161,15 +169,15 @@ export const CampusExplodedWorkspace: React.FC<CampusExplodedWorkspaceProps> = (
       )}
       {activeOsmFeature && (
         <div
-          className="inline-flex h-8 items-center rounded-md border border-slate-200 bg-white/95 p-0.5 shadow-md"
+          className="inline-flex h-8 items-center rounded-lg border border-white/14 bg-slate-950/76 p-0.5 backdrop-blur-md shadow-xl"
           role="group"
           aria-label="3D model source"
         >
           <button
             type="button"
             onClick={() => setModelMode('osm')}
-            className={`inline-flex h-full items-center gap-1 rounded px-2 text-[11px] font-medium whitespace-nowrap cursor-pointer ${
-              modelMode === 'osm' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+            className={`inline-flex h-full items-center gap-1 rounded-md px-2 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+              modelMode === 'osm' ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-300 hover:text-white'
             }`}
           >
             <Building2 className="h-3 w-3" aria-hidden="true" />
@@ -178,8 +186,8 @@ export const CampusExplodedWorkspace: React.FC<CampusExplodedWorkspaceProps> = (
           <button
             type="button"
             onClick={() => setModelMode('showcase')}
-            className={`inline-flex h-full items-center gap-1 rounded px-2 text-[11px] font-medium whitespace-nowrap cursor-pointer ${
-              modelMode === 'showcase' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+            className={`inline-flex h-full items-center gap-1 rounded-md px-2 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+              modelMode === 'showcase' ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-300 hover:text-white'
             }`}
           >
             <Box className="h-3 w-3" aria-hidden="true" />
@@ -191,7 +199,7 @@ export const CampusExplodedWorkspace: React.FC<CampusExplodedWorkspaceProps> = (
   );
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col bg-slate-950">
       {/* Top Exploded 3D Building Studio (Exact real OSM footprint by default) */}
       <div
         className={`${
@@ -201,8 +209,8 @@ export const CampusExplodedWorkspace: React.FC<CampusExplodedWorkspaceProps> = (
             ? 'lg:hidden'
             : layout === 'studio'
             ? 'h-full flex-1'
-            : 'h-full lg:h-[56%] lg:border-b lg:border-slate-200'
-        } min-h-[260px] w-full flex-col relative`}
+            : 'h-full lg:h-[55%]'
+        } min-h-[240px] w-full flex-col relative`}
       >
         {showExactOsmStudio && activeOsmFeature ? (
           <OsmBuilding3DStudio
@@ -220,20 +228,47 @@ export const CampusExplodedWorkspace: React.FC<CampusExplodedWorkspaceProps> = (
               campus={campus}
               isExpanded={layout === 'studio'}
               onToggleExpand={onToggleExpand}
+              extraHeaderAction={activeOsmFeature ? extraHeaderAction : undefined}
             />
-            {activeOsmFeature && (
-              <div className="pointer-events-auto absolute top-3.5 right-36 z-20 hidden sm:flex items-center gap-1.5">
-                {extraHeaderAction}
-              </div>
-            )}
             {!loading && !activeOsmFeature && (
-              <div className="pointer-events-none absolute bottom-16 left-3.5 z-10 rounded-md border border-amber-200 bg-amber-50/95 px-2.5 py-1 text-[11px] font-medium text-amber-900 shadow-sm">
-                Sparse OSM footprint at this coordinate · showing architectural concept model
+              <div className="pointer-events-none absolute top-[72px] left-4 z-10 rounded-lg border border-white/14 bg-slate-950/76 px-2.5 py-1 text-[10.5px] font-medium text-slate-200 backdrop-blur-md shadow-lg">
+                Sparse OSM footprint · displaying architectural concept model
               </div>
             )}
           </div>
         )}
       </div>
+
+      {/* Sleek Desktop Workspace Split Seam */}
+      {onSetLayout && (
+        <div className="hidden lg:flex h-8 shrink-0 items-center justify-between border-y border-slate-200/90 bg-white px-4">
+          <span className="truncate text-[11px] font-medium text-slate-500">
+            <span className="font-semibold text-slate-800">{campus.shortLabel}</span>
+            <span className="mx-1.5 text-slate-300">·</span>
+            Synced 3D interior &amp; real satellite map
+          </span>
+          <div className="inline-flex items-center gap-0.5 rounded-md bg-slate-100 p-0.5" role="group" aria-label="Workspace split layout">
+            {(
+              [
+                { id: 'studio', label: '3D Model' },
+                { id: 'split', label: 'Split' },
+                { id: 'map', label: 'Map' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => onSetLayout(opt.id)}
+                className={`rounded px-2.5 py-0.5 text-[10.5px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                  layout === opt.id ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Bottom Real 3D Satellite Map (Exact same engine as IT Parks 3D Map) */}
       <div
@@ -244,10 +279,10 @@ export const CampusExplodedWorkspace: React.FC<CampusExplodedWorkspaceProps> = (
             ? 'lg:hidden'
             : layout === 'map'
             ? 'h-full flex-1'
-            : 'h-full lg:h-[44%]'
-        } min-h-[240px] w-full flex-col relative bg-slate-200`}
+            : 'h-full lg:flex-1'
+        } min-h-[220px] w-full flex-col relative bg-slate-900`}
       >
-        {dataset ? (
+        {dataset && mapMountReady ? (
           <RealMap3DPark
             parkMeta={parkMeta}
             dataset={dataset}
@@ -258,10 +293,10 @@ export const CampusExplodedWorkspace: React.FC<CampusExplodedWorkspaceProps> = (
               setModelMode('osm');
             }}
             isExpanded={layout === 'map'}
-            onToggleExpand={onToggleExpand}
+            onToggleExpand={() => onSetLayout ? onSetLayout(layout === 'map' ? 'split' : 'map') : onToggleExpand()}
           />
         ) : (
-          <div className="flex h-full w-full items-center justify-center bg-slate-100 text-xs text-slate-500">
+          <div className="flex h-full w-full items-center justify-center bg-slate-900 text-xs text-slate-300">
             {loading ? `Loading real 3D satellite map for ${campus.shortLabel}…` : 'Real satellite map unavailable'}
           </div>
         )}

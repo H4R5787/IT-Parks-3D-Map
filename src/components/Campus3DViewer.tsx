@@ -21,11 +21,13 @@ import type {
 } from '../types/campus';
 import { buildCampusModel, type BuiltCampusModel } from '../three/buildingBuilder';
 import { computeCameraDistanceForBuilding } from '../utils/campusUtils';
+import { detectSoftwareWebGL } from '../utils/webglEnv';
 
 interface Campus3DViewerProps {
   campus: Campus;
   isExpanded?: boolean;
   onToggleExpand?: () => void;
+  extraHeaderAction?: React.ReactNode;
 }
 
 const LIGHTING_CONFIGS: Record<
@@ -120,6 +122,7 @@ export const Campus3DViewer: React.FC<Campus3DViewerProps> = ({
   campus,
   isExpanded = false,
   onToggleExpand,
+  extraHeaderAction,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [lighting, setLighting] = useState<LightingPreset>('daylight');
@@ -128,6 +131,7 @@ export const Campus3DViewer: React.FC<Campus3DViewerProps> = ({
   const [cameraPreset, setCameraPreset] = useState<CameraViewPreset>('hero');
   const [dockOpen, setDockOpen] = useState<boolean>(true);
   const [contextLost, setContextLost] = useState<boolean>(false);
+  const [mountKey, setMountKey] = useState<number>(0);
   const [snapshotNotice, setSnapshotNotice] = useState<string>('');
 
   // Store reactive refs so WebGLRenderer mounts once and never tears down on HUD updates
@@ -160,16 +164,8 @@ export const Campus3DViewer: React.FC<Campus3DViewerProps> = ({
     const container = mountRef.current;
     if (!container) return;
 
-    const isSoftwareGl = (() => {
-      const probe = document.createElement('canvas');
-      const gl = probe.getContext('webgl2') || probe.getContext('webgl');
-      if (!gl) return true;
-      const ext = gl.getExtension('WEBGL_debug_renderer_info');
-      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-      const gpu = String(gl.getParameter(param));
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
-      return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-    })();
+    const isSoftwareGl = detectSoftwareWebGL();
+    setContextLost(false);
 
     const scene = new THREE.Scene();
     const initLight = LIGHTING_CONFIGS.daylight;
@@ -180,11 +176,17 @@ export const Campus3DViewer: React.FC<Campus3DViewerProps> = ({
     const height = Math.max(200, container.clientHeight);
     const camera = new THREE.PerspectiveCamera(38, width / height, 0.5, 500);
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      powerPreference: 'high-performance',
-      preserveDrawingBuffer: true,
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl,
+        powerPreference: 'default',
+        preserveDrawingBuffer: false,
+      });
+    } catch {
+      setContextLost(true);
+      return;
+    }
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = initLight.exposure;
@@ -453,12 +455,13 @@ export const Campus3DViewer: React.FC<Campus3DViewerProps> = ({
       gridMats.forEach((m) => m.dispose());
       envTex.dispose();
       renderer.dispose();
+      renderer.forceContextLoss();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
       engineRef.current = null;
     };
-  }, []);
+  }, [mountKey]);
 
   // Swap 3D building geometry when the selected campus changes
   useEffect(() => {
@@ -590,97 +593,108 @@ export const Campus3DViewer: React.FC<Campus3DViewerProps> = ({
 
       {/* WebGL context lost graceful fallback */}
       {contextLost && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-900/90 p-6 text-center text-white">
-          <div className="max-w-xs space-y-2">
-            <p className="text-sm font-semibold">3D viewport paused</p>
-            <p className="text-xs text-slate-300">
-              Graphics context was reset by the browser. Reload the page or select another campus to restore the model.
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/92 p-6 text-center text-white backdrop-blur-sm">
+          <div className="max-w-xs space-y-3">
+            <p className="text-sm font-semibold tracking-tight">3D viewport paused</p>
+            <p className="text-xs leading-relaxed text-slate-300">
+              Your browser reclaimed the graphics context while rendering multiple 3D views. Restore the viewport to continue.
             </p>
+            <button
+              type="button"
+              onClick={() => setMountKey((k) => k + 1)}
+              className="inline-flex h-8 items-center justify-center rounded-md bg-sky-500 px-3.5 text-xs font-semibold text-slate-950 transition-colors hover:bg-sky-400 cursor-pointer"
+            >
+              Restore 3D view
+            </button>
           </div>
         </div>
       )}
 
-      {/* Minimal Top-Left Title Spec Badge (no pills, unboxed metadata) */}
-      <div
-        className={`pointer-events-none absolute top-3.5 left-3.5 z-10 rounded-lg border px-3 py-2 shadow-sm ${
-          isDarkStage
-            ? 'border-slate-700 bg-slate-900/90 text-slate-50'
-            : 'border-slate-200 bg-white/95 text-slate-900'
-        }`}
-      >
-        <div className="flex items-center gap-2">
-          <span
-            className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm"
-            style={{ backgroundColor: campus.brandColor }}
-            aria-hidden="true"
-          />
-          <h2 className="text-sm font-semibold tracking-tight whitespace-nowrap">
-            {campus.shortLabel}
-          </h2>
-        </div>
-        <p
-          className={`mt-0.5 text-[11px] font-mono-tabular ${
-            isDarkStage ? 'text-slate-300' : 'text-slate-600'
-          }`}
-        >
-          {campus.dimensions.floors} floors · {campus.dimensions.height}m · {campus.dimensions.wings} {campus.dimensions.wings === 1 ? 'tower' : 'wings'}
-        </p>
-      </div>
-
-      {/* Top-Right Compact Stage Actions */}
-      <div className="absolute top-3.5 right-3.5 z-10 flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={handleSnapshot}
-          aria-label="Export 3D model snapshot"
-          className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+      {/* Collision-Free Top Overlay Bar */}
+      <div className="pointer-events-none absolute inset-x-3 top-3 sm:inset-x-4 sm:top-4 z-10 flex items-start justify-between gap-2">
+        <div
+          className={`pointer-events-none min-w-0 max-w-sm rounded-xl border px-3.5 py-2.5 backdrop-blur-md shadow-xl transition-colors duration-200 ${
             isDarkStage
-              ? 'border-slate-700 bg-slate-900/90 text-slate-100 hover:bg-slate-800'
-              : 'border-slate-200 bg-white/95 text-slate-800 hover:bg-slate-100'
+              ? 'border-white/14 bg-slate-950/76 text-slate-50'
+              : 'border-slate-900/10 bg-white/90 text-slate-900'
           }`}
         >
-          <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-          <span className="hidden sm:inline">Snapshot</span>
-        </button>
-
-        {onToggleExpand && (
-          <button
-            type="button"
-            onClick={onToggleExpand}
-            aria-label={isExpanded ? 'Return to split view' : 'Expand 3D studio'}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              isDarkStage
-                ? 'border-slate-700 bg-slate-900/90 text-slate-100 hover:bg-slate-800'
-                : 'border-slate-200 bg-white/95 text-slate-800 hover:bg-slate-100'
+          <div className="flex items-center gap-2">
+            <span
+              className="inline-block h-2.5 w-2.5 shrink-0 rounded-[3px]"
+              style={{ backgroundColor: campus.brandColor }}
+              aria-hidden="true"
+            />
+            <h2 className="truncate text-[13.5px] font-semibold tracking-tight whitespace-nowrap">
+              {campus.shortLabel}
+            </h2>
+          </div>
+          <p
+            className={`mt-0.5 truncate text-[10.5px] font-mono-tabular ${
+              isDarkStage ? 'text-slate-300' : 'text-slate-600'
             }`}
           >
-            {isExpanded ? (
-              <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-            <span className="hidden sm:inline">{isExpanded ? 'Exit full' : 'Expand'}</span>
+            {campus.dimensions.floors} floors · {campus.dimensions.height}m · {campus.dimensions.wings} {campus.dimensions.wings === 1 ? 'tower' : 'wings'}
+          </p>
+        </div>
+
+        {/* Top-Right Compact Stage Actions */}
+        <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+          {extraHeaderAction}
+
+          <button
+            type="button"
+            onClick={handleSnapshot}
+            aria-label="Export 3D model snapshot"
+            className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium backdrop-blur-md shadow-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              isDarkStage
+                ? 'border-white/14 bg-slate-950/76 text-slate-100 hover:bg-slate-900'
+                : 'border-slate-900/10 bg-white/90 text-slate-800 hover:bg-white'
+            }`}
+          >
+            <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">Snapshot</span>
           </button>
-        )}
+
+          {onToggleExpand && (
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              aria-label={isExpanded ? 'Return to split view' : 'Expand 3D studio'}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium backdrop-blur-md shadow-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                isDarkStage
+                  ? 'border-white/14 bg-slate-950/76 text-slate-100 hover:bg-slate-900'
+                  : 'border-slate-900/10 bg-white/90 text-slate-800 hover:bg-white'
+              }`}
+            >
+              {isExpanded ? (
+                <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span className="hidden sm:inline">{isExpanded ? 'Exit' : 'Expand'}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Transient confirmation notice */}
       {snapshotNotice && (
         <div
           role="status"
-          className="pointer-events-none absolute top-14 right-3.5 z-20 rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white shadow-md"
+          className="pointer-events-none absolute top-16 right-4 z-20 rounded-md border border-white/12 bg-slate-950/88 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-md shadow-lg"
         >
           {snapshotNotice}
         </div>
       )}
 
-      {/* Collapsible Unified Bottom Control Dock (Zero backdrop-filter over WebGL) */}
+      {/* Collapsible Unified Bottom Control Dock */}
       <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex flex-col items-center px-3">
         <button
           type="button"
           onClick={() => setDockOpen((prev) => !prev)}
           aria-expanded={dockOpen}
-          className="pointer-events-auto mb-1 inline-flex items-center gap-1 rounded-t-md border border-slate-700/80 bg-slate-900/92 px-2.5 py-0.5 text-[11px] font-medium text-slate-200 hover:text-white cursor-pointer"
+          className="pointer-events-auto mb-1.5 inline-flex items-center gap-1 rounded-md border border-white/12 bg-slate-950/72 px-2.5 py-0.5 text-[10.5px] font-medium text-slate-200 backdrop-blur-md transition-colors hover:bg-slate-900 hover:text-white cursor-pointer"
         >
           {dockOpen ? (
             <>
@@ -690,15 +704,15 @@ export const Campus3DViewer: React.FC<Campus3DViewerProps> = ({
           ) : (
             <>
               <ChevronUp className="h-3 w-3" aria-hidden="true" />
-              Show controls
+              Controls
             </>
           )}
         </button>
 
         {dockOpen && (
-          <div className="pointer-events-auto flex max-w-full items-center gap-2 overflow-x-auto rounded-lg border border-slate-700/80 bg-slate-900/94 px-2.5 py-1.5 text-slate-100 shadow-lg flex-nowrap">
+          <div className="no-scrollbar pointer-events-auto flex max-w-full items-center gap-2 overflow-x-auto rounded-xl border border-white/14 bg-slate-950/82 px-2.5 py-1.5 text-slate-100 shadow-2xl backdrop-blur-md flex-nowrap">
             {/* Exploded Floors Slider */}
-            <label className="flex items-center gap-1.5 text-[11px] font-medium text-slate-200 whitespace-nowrap shrink-0">
+            <label className="flex items-center gap-1.5 text-[10.5px] font-medium text-slate-200 whitespace-nowrap shrink-0">
               <Layers className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
               <span>Explode</span>
               <input
@@ -716,10 +730,10 @@ export const Campus3DViewer: React.FC<Campus3DViewerProps> = ({
               </span>
             </label>
 
-            <span className="h-4 w-px shrink-0 bg-slate-700" aria-hidden="true" />
+            <span className="h-3.5 w-px shrink-0 bg-white/14" aria-hidden="true" />
 
             {/* Material Style Switch */}
-            <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-slate-800 p-0.5" role="group" aria-label="Model finish">
+            <div className="flex shrink-0 items-center gap-0.5 rounded-lg bg-white/6 p-0.5" role="group" aria-label="Model finish">
               {(
                 [
                   { id: 'realistic', label: 'Glass' },
@@ -731,9 +745,9 @@ export const Campus3DViewer: React.FC<Campus3DViewerProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => setMaterialStyle(item.id)}
-                  className={`rounded px-1.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`rounded-md px-1.5 py-1 text-[10.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     materialStyle === item.id
-                      ? 'bg-sky-500 text-slate-950'
+                      ? 'bg-white text-slate-950 shadow-sm'
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
@@ -742,17 +756,17 @@ export const Campus3DViewer: React.FC<Campus3DViewerProps> = ({
               ))}
             </div>
 
-            <span className="h-4 w-px shrink-0 bg-slate-700" aria-hidden="true" />
+            <span className="h-3.5 w-px shrink-0 bg-white/14" aria-hidden="true" />
 
             {/* Lighting Presets */}
-            <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-slate-800 p-0.5" role="group" aria-label="Lighting preset">
+            <div className="flex shrink-0 items-center gap-0.5 rounded-lg bg-white/6 p-0.5" role="group" aria-label="Lighting preset">
               <button
                 type="button"
                 onClick={() => setLighting('daylight')}
                 aria-label="Daylight lighting"
-                className={`inline-flex items-center gap-1 rounded px-1.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[10.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   lighting === 'daylight'
-                    ? 'bg-amber-100 text-slate-900'
+                    ? 'bg-white text-slate-950 shadow-sm'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
@@ -763,9 +777,9 @@ export const Campus3DViewer: React.FC<Campus3DViewerProps> = ({
                 type="button"
                 onClick={() => setLighting('golden')}
                 aria-label="Golden hour lighting"
-                className={`inline-flex items-center gap-1 rounded px-1.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[10.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   lighting === 'golden'
-                    ? 'bg-amber-300 text-slate-950'
+                    ? 'bg-white text-slate-950 shadow-sm'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
@@ -776,9 +790,9 @@ export const Campus3DViewer: React.FC<Campus3DViewerProps> = ({
                 type="button"
                 onClick={() => setLighting('night')}
                 aria-label="Night lighting"
-                className={`inline-flex items-center gap-1 rounded px-1.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[10.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   lighting === 'night'
-                    ? 'bg-indigo-400 text-slate-950'
+                    ? 'bg-white text-slate-950 shadow-sm'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
@@ -787,10 +801,10 @@ export const Campus3DViewer: React.FC<Campus3DViewerProps> = ({
               </button>
             </div>
 
-            <span className="h-4 w-px shrink-0 bg-slate-700" aria-hidden="true" />
+            <span className="h-3.5 w-px shrink-0 bg-white/14" aria-hidden="true" />
 
             {/* Camera Angle Presets */}
-            <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-slate-800 p-0.5" role="group" aria-label="Camera angle">
+            <div className="flex shrink-0 items-center gap-0.5 rounded-lg bg-white/6 p-0.5" role="group" aria-label="Camera angle">
               {(
                 [
                   { id: 'hero', label: 'Hero' },
@@ -803,9 +817,9 @@ export const Campus3DViewer: React.FC<Campus3DViewerProps> = ({
                   key={v.id}
                   type="button"
                   onClick={() => handleSelectCamera(v.id)}
-                  className={`rounded px-1.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`rounded-md px-1.5 py-1 text-[10.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     cameraPreset === v.id
-                      ? 'bg-slate-100 text-slate-900'
+                      ? 'bg-white text-slate-950 shadow-sm'
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >

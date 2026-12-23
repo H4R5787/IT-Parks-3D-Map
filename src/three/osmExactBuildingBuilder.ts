@@ -7,11 +7,16 @@ import {
   type Vec2,
 } from '../utils/osmBuildingGeometry';
 import {
+  classifyBuildingStructure,
+  computeFootprintPrincipalAxis,
+} from '../utils/buildingStructure';
+import {
   createArchitecturalFacade,
+  createHelipadTexture,
   createInteriorFloorTexture,
+  createParkingDeckTexture,
   createRoofMembraneTexture,
   createSolarPanelTexture,
-  pickBuildingFacadeArchetype,
 } from './osmFacadeTextures';
 
 export type ExactBuildingViewMode = 'glass' | 'cutaway' | 'xray' | 'blueprint';
@@ -93,8 +98,70 @@ function createEdgeWallGeo(
   return g;
 }
 
-function pickFacadeArchetype(feature: OsmBuildingFeature) {
-  return pickBuildingFacadeArchetype(feature.properties);
+function createGableRoofGeometry(
+  cx: number,
+  cz: number,
+  yBase: number,
+  lengthM: number,
+  widthM: number,
+  ridgeH: number,
+  angle: number
+): THREE.BufferGeometry {
+  const halfW = widthM * 0.52;
+  const shape = new THREE.Shape();
+  shape.moveTo(-halfW, 0);
+  shape.lineTo(0, ridgeH);
+  shape.lineTo(halfW, 0);
+  shape.closePath();
+  const g = new THREE.ExtrudeGeometry(shape, { depth: lengthM, bevelEnabled: false, steps: 1 });
+  g.translate(0, 0, -lengthM * 0.5);
+  g.rotateY(Math.PI * 0.5 - angle);
+  g.translate(cx, yBase, cz);
+  return g;
+}
+
+function createBarrelVaultGeometry(
+  cx: number,
+  cz: number,
+  yBase: number,
+  lengthM: number,
+  widthM: number,
+  archH: number,
+  angle: number
+): THREE.BufferGeometry {
+  const halfW = widthM * 0.5;
+  const segs = 14;
+  const shape = new THREE.Shape();
+  shape.moveTo(-halfW, 0);
+  for (let i = 1; i <= segs; i++) {
+    const theta = Math.PI - (i / segs) * Math.PI;
+    shape.lineTo(Math.cos(theta) * halfW, Math.sin(theta) * archH);
+  }
+  shape.closePath();
+  const g = new THREE.ExtrudeGeometry(shape, { depth: lengthM, bevelEnabled: false, steps: 1 });
+  g.translate(0, 0, -lengthM * 0.5);
+  g.rotateY(Math.PI * 0.5 - angle);
+  g.translate(cx, yBase, cz);
+  return g;
+}
+
+function createHippedRoofGeometry(
+  cx: number,
+  cz: number,
+  yBase: number,
+  lengthM: number,
+  widthM: number,
+  ridgeH: number,
+  angle: number
+): THREE.BufferGeometry {
+  const g = new THREE.ConeGeometry(Math.max(lengthM, widthM) * 0.62, ridgeH, 4);
+  g.rotateY(Math.PI * 0.25);
+  const scaleX = lengthM / Math.max(lengthM, widthM);
+  const scaleZ = widthM / Math.max(lengthM, widthM);
+  g.scale(scaleX * 1.12, 1, scaleZ * 1.12);
+  g.rotateY(-angle);
+  g.translate(cx, yBase + ridgeH * 0.5, cz);
+  return g;
 }
 
 /**
@@ -118,13 +185,22 @@ export function buildExactOsmBuildingModel(
     return item;
   };
 
-  // Procedural high-resolution architectural textures
-  const arch = pickFacadeArchetype(feature);
+  // Procedural high-resolution architectural textures matched to real-life structure profile
+  const profile = classifyBuildingStructure(feature.properties);
+  const arch = profile.facadeArchetype;
+  const hasGlassLobby =
+    profile.typology !== 'industrial' &&
+    profile.typology !== 'parking' &&
+    profile.typology !== 'data_center' &&
+    profile.typology !== 'house' &&
+    profile.typology !== 'apartments';
   const facadeTex = track(createArchitecturalFacade(arch, maxAnisotropy, 17));
   const lobbyTex = track(createArchitecturalFacade('lobby', maxAnisotropy, 29));
   const floorTex = track(createInteriorFloorTexture(maxAnisotropy));
   const roofTex = track(createRoofMembraneTexture(maxAnisotropy));
   const solarTex = track(createSolarPanelTexture(maxAnisotropy));
+  const helipadTex = track(createHelipadTexture(maxAnisotropy));
+  const parkingDeckTex = track(createParkingDeckTexture(maxAnisotropy));
 
   // Materials library
   const facadeMat = track(
@@ -323,9 +399,53 @@ export function buildExactOsmBuildingModel(
   const roofMat = track(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      map: roofTex,
+      map: profile.roofForm === 'open_deck' ? parkingDeckTex : roofTex,
       roughness: 0.88,
       metalness: 0.06,
+    })
+  );
+
+  const metalRoofMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#9aa8b8',
+      roughness: 0.44,
+      metalness: 0.48,
+      side: THREE.DoubleSide,
+    })
+  );
+
+  const terracottaRoofMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#b86c52',
+      roughness: 0.84,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    })
+  );
+
+  const domeMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#ede5d4',
+      roughness: 0.42,
+      metalness: 0.16,
+      side: THREE.DoubleSide,
+    })
+  );
+
+  const helipadMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: helipadTex,
+      roughness: 0.72,
+      metalness: 0.08,
+    })
+  );
+
+  const crownFinMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#334155',
+      roughness: 0.38,
+      metalness: 0.56,
     })
   );
 
@@ -691,9 +811,10 @@ export function buildExactOsmBuildingModel(
     }
 
     // 5. Exterior Curtain-Wall Glass & 3D Vertical Aluminum Mullions (split into Front/Rear for Cutaway!)
-    const rearMat = isLobby ? lobbyGlassMat : facadeMat;
-    const frontMat = isLobby ? frontLobbyGlassMat : frontFacadeMat;
-    const vTop = isLobby ? 1 : 0.5; // Lobby texture has 1 floor row; upper facade textures have 2 floor rows per tile
+    const useLobbyGlass = isLobby && hasGlassLobby;
+    const rearMat = useLobbyGlass ? lobbyGlassMat : facadeMat;
+    const frontMat = useLobbyGlass ? frontLobbyGlassMat : frontFacadeMat;
+    const vTop = useLobbyGlass ? 1 : 0.5; // Lobby texture has 1 floor row; upper facade textures have 2 floor rows per tile
     if (frontEdges.length > 0) {
       const fGeo = track(createEdgeWallGeo(frontEdges, slabThickness, fh, 12.0, 0.02, vTop));
       const fMesh = new THREE.Mesh(fGeo, frontMat);
@@ -727,40 +848,131 @@ export function buildExactOsmBuildingModel(
   roofGroup.add(roofDeck);
 
   // Stepped architectural parapet wall wrapping real roof perimeter
-  const parapetH = layout.levels >= 6 ? 1.45 : 0.9;
+  const parapetH = profile.parapetHeightM;
   const parapet = new THREE.Mesh(track(createEdgeWallGeo(layout.edges, 0.3, 0.3 + parapetH, 10, 0.14)), slabTrimMat);
   roofGroup.add(parapet);
 
-  for (const u of layout.roofUnits) {
-    if (u.kind === 'penthouse') {
-      const box = new THREE.Mesh(track(new THREE.BoxGeometry(u.width, u.height, u.depth)), hvacMat);
-      box.position.set(u.x, 0.36 + u.height * 0.5, u.z);
-      const cap = new THREE.Mesh(track(new THREE.BoxGeometry(u.width + 0.5, 0.28, u.depth + 0.5)), slabTrimMat);
-      cap.position.set(u.x, 0.36 + u.height + 0.14, u.z);
-      roofGroup.add(box, cap);
-    } else if (u.kind === 'skylight') {
-      const frame = new THREE.Mesh(track(new THREE.BoxGeometry(u.width + 0.4, 0.45, u.depth + 0.4)), mullionMat);
-      frame.position.set(u.x, 0.56, u.z);
-      const dome = new THREE.Mesh(track(new THREE.BoxGeometry(u.width, u.height * 0.55, u.depth)), skylightMat);
-      dome.position.set(u.x, 0.8 + u.height * 0.27, u.z);
-      roofGroup.add(frame, dome);
-    } else if (u.kind === 'solar') {
-      const rack = new THREE.Mesh(track(new THREE.BoxGeometry(u.width, 0.16, u.depth)), solarMat);
-      rack.position.set(u.x, 0.72, u.z);
-      rack.rotation.x = 0.22;
-      roofGroup.add(rack);
-    } else if (u.kind === 'cooling_tower') {
-      const body = new THREE.Mesh(track(new THREE.CylinderGeometry(u.depth * 0.44, u.depth * 0.5, u.height, 14)), hvacMat);
-      body.position.set(u.x, 0.36 + u.height * 0.5, u.z);
-      const shroud = new THREE.Mesh(track(new THREE.CylinderGeometry(u.depth * 0.32, u.depth * 0.36, 0.4, 14)), mullionMat);
-      shroud.position.set(u.x, 0.36 + u.height + 0.2, u.z);
-      roofGroup.add(body, shroud);
-    } else {
-      const unit = new THREE.Mesh(track(new THREE.BoxGeometry(u.width, u.height, u.depth)), hvacMat);
-      unit.position.set(u.x, 0.36 + u.height * 0.5, u.z);
-      const vent = new THREE.Mesh(track(new THREE.BoxGeometry(u.width * 0.65, 0.14, u.depth * 0.65)), mullionMat);
-      vent.position.set(u.x, 0.36 + u.height + 0.07, u.z);
-      roofGroup.add(unit, vent);
+  // Real-life 3D roof silhouette matching Map view (gable, hipped, barrel vault, classical dome, atrium, tiered tower crown + helipad)
+  const axis = computeFootprintPrincipalAxis(layout.ring);
+  const roofForm = profile.roofForm;
+
+  if (roofForm === 'pitched_gable') {
+    const ridgeH = Math.min(8.5, Math.max(2.4, axis.widthM * 0.18));
+    roofGroup.add(
+      new THREE.Mesh(
+        track(createGableRoofGeometry(axis.cx, axis.cz, 0.36, axis.lengthM * 0.98, axis.widthM * 0.98, ridgeH, axis.angle)),
+        metalRoofMat
+      )
+    );
+  } else if (roofForm === 'hipped_house') {
+    const ridgeH = Math.min(3.4, Math.max(1.6, axis.widthM * 0.22));
+    roofGroup.add(
+      new THREE.Mesh(
+        track(createHippedRoofGeometry(axis.cx, axis.cz, 0.36, axis.lengthM * 0.98, axis.widthM * 0.98, ridgeH, axis.angle)),
+        terracottaRoofMat
+      )
+    );
+  } else if (roofForm === 'barrel_vault') {
+    const archH = Math.min(11.0, Math.max(3.2, axis.widthM * 0.2));
+    roofGroup.add(
+      new THREE.Mesh(
+        track(createBarrelVaultGeometry(axis.cx, axis.cz, 0.36, axis.lengthM * 0.96, axis.widthM * 0.94, archH, axis.angle)),
+        metalRoofMat
+      )
+    );
+    const rib = new THREE.Mesh(
+      track(new THREE.BoxGeometry(axis.lengthM * 0.88, 0.65, Math.max(1.8, axis.widthM * 0.18))),
+      skylightMat
+    );
+    rib.rotation.y = -axis.angle;
+    rib.position.set(axis.cx, 0.36 + archH - 0.1, axis.cz);
+    roofGroup.add(rib);
+  } else if (roofForm === 'dome_classical') {
+    const domeR = Math.min(18, Math.max(4.5, Math.min(layout.core.width * 1.15, Math.min(axis.widthM, axis.lengthM) * 0.28)));
+    const drumH = Math.min(5.5, Math.max(2.2, domeR * 0.34));
+    const drum = new THREE.Mesh(track(new THREE.CylinderGeometry(domeR * 1.04, domeR * 1.08, drumH, 18)), domeMat);
+    drum.position.set(layout.core.x, 0.36 + drumH * 0.5, layout.core.z);
+    const hemi = new THREE.Mesh(track(new THREE.SphereGeometry(domeR, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.5)), domeMat);
+    hemi.position.set(layout.core.x, 0.36 + drumH, layout.core.z);
+    const spire = new THREE.Mesh(track(new THREE.ConeGeometry(domeR * 0.1, domeR * 0.55, 8)), crownFinMat);
+    spire.position.set(layout.core.x, 0.36 + drumH + domeR + domeR * 0.25, layout.core.z);
+    roofGroup.add(drum, hemi, spire);
+  } else if (roofForm === 'atrium_skylight') {
+    const sw = Math.min(28, Math.max(9, axis.lengthM * 0.42));
+    const sd = Math.min(18, Math.max(6, axis.widthM * 0.38));
+    const sh = Math.min(5.2, Math.max(2.2, sd * 0.26));
+    const frame = new THREE.Mesh(track(new THREE.BoxGeometry(sw + 0.8, 0.7, sd + 0.8)), crownFinMat);
+    frame.rotation.y = -axis.angle;
+    frame.position.set(axis.cx, 0.72, axis.cz);
+    roofGroup.add(
+      frame,
+      new THREE.Mesh(track(createGableRoofGeometry(axis.cx, axis.cz, 0.98, sw, sd, sh, axis.angle)), skylightMat)
+    );
+  } else if (roofForm === 'tiered_tower') {
+    const crownH = Math.min(8.5, Math.max(3.6, layout.totalHeight * 0.08));
+    const cw = Math.max(6, axis.lengthM * 0.56);
+    const cd = Math.max(6, axis.widthM * 0.56);
+    const mechBand = new THREE.Mesh(track(new THREE.BoxGeometry(cw, crownH * 0.52, cd)), crownFinMat);
+    mechBand.rotation.y = -axis.angle;
+    mechBand.position.set(layout.core.x, 0.36 + crownH * 0.26, layout.core.z);
+    const crownCap = new THREE.Mesh(track(new THREE.BoxGeometry(cw * 0.82, crownH * 0.58, cd * 0.82)), slabTrimMat);
+    crownCap.rotation.y = -axis.angle;
+    crownCap.position.set(layout.core.x, 0.36 + crownH * 0.75, layout.core.z);
+    roofGroup.add(mechBand, crownCap);
+    if (profile.hasCrownFins) {
+      for (const sx of [-1, 1]) {
+        const fin = new THREE.Mesh(track(new THREE.BoxGeometry(0.6, crownH + 2.8, cd * 0.92)), crownFinMat);
+        fin.position.set(
+          layout.core.x + Math.cos(axis.angle) * sx * cw * 0.48,
+          0.36 + (crownH + 2.4) * 0.5,
+          layout.core.z + Math.sin(axis.angle) * sx * cw * 0.48
+        );
+        fin.rotation.y = -axis.angle;
+        roofGroup.add(fin);
+      }
+    }
+    if (profile.hasHelipad) {
+      const padR = Math.min(9.5, Math.max(5.5, cd * 0.36));
+      const pad = new THREE.Mesh(track(new THREE.CylinderGeometry(padR, padR, 0.32, 24)), helipadMat);
+      pad.position.set(layout.core.x, 0.36 + crownH * 1.06, layout.core.z);
+      roofGroup.add(pad);
+    }
+  }
+
+  if (profile.allowsFlatRoofUnits) {
+    for (const u of layout.roofUnits) {
+      if (u.kind === 'penthouse') {
+        if (roofForm === 'tiered_tower') continue;
+        const box = new THREE.Mesh(track(new THREE.BoxGeometry(u.width, u.height, u.depth)), hvacMat);
+        box.position.set(u.x, 0.36 + u.height * 0.5, u.z);
+        const cap = new THREE.Mesh(track(new THREE.BoxGeometry(u.width + 0.5, 0.28, u.depth + 0.5)), slabTrimMat);
+        cap.position.set(u.x, 0.36 + u.height + 0.14, u.z);
+        roofGroup.add(box, cap);
+      } else if (u.kind === 'skylight') {
+        if (roofForm === 'atrium_skylight') continue;
+        const frame = new THREE.Mesh(track(new THREE.BoxGeometry(u.width + 0.4, 0.45, u.depth + 0.4)), mullionMat);
+        frame.position.set(u.x, 0.56, u.z);
+        const dome = new THREE.Mesh(track(new THREE.BoxGeometry(u.width, u.height * 0.55, u.depth)), skylightMat);
+        dome.position.set(u.x, 0.8 + u.height * 0.27, u.z);
+        roofGroup.add(frame, dome);
+      } else if (u.kind === 'solar' && profile.hasSolar) {
+        const rack = new THREE.Mesh(track(new THREE.BoxGeometry(u.width, 0.16, u.depth)), solarMat);
+        rack.position.set(u.x, 0.72, u.z);
+        rack.rotation.x = 0.22;
+        roofGroup.add(rack);
+      } else if (u.kind === 'cooling_tower' && profile.hasChillers) {
+        const body = new THREE.Mesh(track(new THREE.CylinderGeometry(u.depth * 0.44, u.depth * 0.5, u.height, 14)), hvacMat);
+        body.position.set(u.x, 0.36 + u.height * 0.5, u.z);
+        const shroud = new THREE.Mesh(track(new THREE.CylinderGeometry(u.depth * 0.32, u.depth * 0.36, 0.4, 14)), mullionMat);
+        shroud.position.set(u.x, 0.36 + u.height + 0.2, u.z);
+        roofGroup.add(body, shroud);
+      } else if (profile.hasChillers) {
+        const unit = new THREE.Mesh(track(new THREE.BoxGeometry(u.width, u.height, u.depth)), hvacMat);
+        unit.position.set(u.x, 0.36 + u.height * 0.5, u.z);
+        const vent = new THREE.Mesh(track(new THREE.BoxGeometry(u.width * 0.65, 0.14, u.depth * 0.65)), mullionMat);
+        vent.position.set(u.x, 0.36 + u.height + 0.07, u.z);
+        roofGroup.add(unit, vent);
+      }
     }
   }
   root.add(roofGroup);
