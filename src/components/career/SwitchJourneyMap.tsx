@@ -23,17 +23,10 @@ import {
   type JourneyEndpoints,
 } from '../../utils/switchJourney';
 
+import { resolvePublicAssetUrl } from '../../utils/resolveAssetUrl';
+
 // Match relative worker URL convention for dev, prod, and GitHub Pages subpaths
-if (typeof window !== 'undefined') {
-  const base = import.meta.env.BASE_URL || './';
-  const resolved = new URL(
-    `${base.endsWith('/') ? base : `${base}/`}maplibre-gl-worker.mjs`,
-    window.location.href
-  ).href;
-  maplibregl.setWorkerUrl(resolved);
-} else {
-  maplibregl.setWorkerUrl('./maplibre-gl-worker.mjs');
-}
+maplibregl.setWorkerUrl(resolvePublicAssetUrl('maplibre-gl-worker.mjs'));
 
 interface SwitchJourneyMapProps {
   journey: JourneyEndpoints;

@@ -36,14 +36,10 @@ import {
   type TransitCorridor,
 } from '../utils/mapTransit';
 
+import { resolvePublicAssetUrl } from '../utils/resolveAssetUrl';
+
 // Resolve MapLibre GL ES worker relative to the app base path so dev, prod, and GitHub Pages subpaths all work
-if (typeof window !== 'undefined') {
-  const base = import.meta.env.BASE_URL || './';
-  const resolved = new URL(`${base.endsWith('/') ? base : `${base}/`}maplibre-gl-worker.mjs`, window.location.href).href;
-  maplibregl.setWorkerUrl(resolved);
-} else {
-  maplibregl.setWorkerUrl('./maplibre-gl-worker.mjs');
-}
+maplibregl.setWorkerUrl(resolvePublicAssetUrl('maplibre-gl-worker.mjs'));
 
 type RealBasemap = 'satellite' | 'street' | 'light';
 type MapCameraPreset = 'aerial3d' | 'top' | 'street' | 'overview' | 'reset';
