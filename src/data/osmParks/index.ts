@@ -6,6 +6,7 @@ import hinjewadiData from './hinjewadi.json';
 import siruseriData from './siruseri.json';
 import { LAZY_OSM_PARKS, type ParkOsmStats } from './loaders';
 import type { OsmParkDataset } from '../../types/osmPark';
+import { withChunkRetry } from '../../utils/dynamicImportRecovery';
 
 export const OSM_PARK_DATA: Record<string, OsmParkDataset> = {
   'itpl-bangalore': itplData as unknown as OsmParkDataset,
@@ -44,7 +45,7 @@ export async function loadParkDataset(id: string): Promise<OsmParkDataset> {
   if (!lazy) {
     throw new Error(`No OSM dataset registered for park "${id}"`);
   }
-  const loaded = await lazy.load();
+  const loaded = await withChunkRetry(() => lazy.load());
   datasetCache[id] = loaded;
   return loaded;
 }

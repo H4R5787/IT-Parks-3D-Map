@@ -4,6 +4,7 @@ import type { Campus, MobileTab, WorkspaceLayout } from '../types/campus';
 import type { OsmBuildingFeature, OsmBuildingProps, OsmParkDataset } from '../types/osmPark';
 import type { VerifiedParkMeta } from '../data/osmParks';
 import { CAMPUS_OSM_MAPS } from '../data/campusMaps';
+import { withChunkRetry } from '../utils/dynamicImportRecovery';
 import { OsmBuilding3DStudio } from './OsmBuilding3DStudio';
 import { RealMap3DPark } from './RealMap3DPark';
 import { Campus3DViewer } from './Campus3DViewer';
@@ -55,8 +56,7 @@ export const CampusExplodedWorkspace: React.FC<CampusExplodedWorkspaceProps> = (
       return;
     }
     setLoading(true);
-    entry
-      .load()
+    withChunkRetry(() => entry.load())
       .then((ds) => {
         if (cancelled) return;
         setDataset(ds);

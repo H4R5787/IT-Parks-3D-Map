@@ -29,6 +29,7 @@ import type {
 } from './types/campus';
 import type { OsmBuildingProps, OsmParkDataset } from './types/osmPark';
 import { buildGoogleMapsUrl, filterCampuses } from './utils/campusUtils';
+import { forceFreshReload, isChunkLoadError } from './utils/dynamicImportRecovery';
 import { CampusExplodedWorkspace } from './components/CampusExplodedWorkspace';
 import { BuildingInspector } from './components/BuildingInspector';
 import { RealMap3DPark } from './components/RealMap3DPark';
@@ -60,6 +61,7 @@ export default function App() {
     return initial ? { id: REAL_IT_PARKS[0].id, data: initial } : null;
   });
   const [parkLoadError, setParkLoadError] = useState<string | null>(null);
+  const [parkRetryNonce, setParkRetryNonce] = useState<number>(0);
 
   // Single-Building Exploded Studio state
   const [selectedId, setSelectedId] = useState<string>(CAMPUSES[0].id);
@@ -145,7 +147,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [selectedPark.id]);
+  }, [selectedPark.id, parkRetryNonce]);
 
   const selectedDataset =
     loadedDataset && loadedDataset.id === selectedPark.id
@@ -747,9 +749,41 @@ export default function App() {
                   <p className="text-xs font-medium">Loading {selectedPark.shortName} 3D map…</p>
                 </div>
               ) : parkLoadError || !selectedDataset ? (
-                <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-slate-100 p-6 text-center">
-                  <p className="text-sm font-semibold text-slate-900">Could not load {selectedPark.shortName}</p>
-                  <p className="text-xs text-slate-600">{parkLoadError || 'Dataset unavailable.'}</p>
+                <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-slate-100 p-6 text-center">
+                  <div className="max-w-md space-y-1.5">
+                    <p className="text-sm font-semibold text-slate-900">
+                      Could not load {selectedPark.shortName}
+                    </p>
+                    <p className="text-xs leading-relaxed text-slate-600">
+                      {isChunkLoadError(parkLoadError)
+                        ? 'This park data file could not be fetched. If a newer version was just deployed, reload the page to sync the latest files.'
+                        : parkLoadError || 'Dataset unavailable.'}
+                    </p>
+                    {parkLoadError && isChunkLoadError(parkLoadError) && (
+                      <p className="pt-1 font-mono text-[10.5px] break-all text-slate-400">
+                        {parkLoadError}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setParkLoadError(null);
+                        setParkRetryNonce((n) => n + 1);
+                      }}
+                      className="h-8 cursor-pointer rounded-md bg-slate-900 px-3.5 text-xs font-medium text-white transition-colors hover:bg-slate-800"
+                    >
+                      Retry
+                    </button>
+                    <button
+                      type="button"
+                      onClick={forceFreshReload}
+                      className="h-8 cursor-pointer rounded-md border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                    >
+                      Reload latest version
+                    </button>
+                  </div>
                 </div>
               ) : inspectingOsmBuildingFeature ? (
                 <OsmBuilding3DStudio
