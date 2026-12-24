@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Box,
+  Briefcase,
   Building2,
   ExternalLink,
   List,
@@ -33,8 +34,9 @@ import { BuildingInspector } from './components/BuildingInspector';
 import { RealMap3DPark } from './components/RealMap3DPark';
 import { RealParkInspector } from './components/RealParkInspector';
 import { OsmBuilding3DStudio } from './components/OsmBuilding3DStudio';
+import { CareerSwitchGame } from './components/CareerSwitchGame';
 
-type AppViewMode = 'parks' | 'buildings';
+type AppViewMode = 'parks' | 'buildings' | 'career';
 
 const PARK_STATES = Array.from(
   REAL_IT_PARKS.reduce((acc, p) => {
@@ -218,6 +220,16 @@ export default function App() {
     setMobileTab('3d');
   };
 
+  const handleViewParkFromCareer = (parkId: string) => {
+    setSelectedParkId(parkId);
+    setSelectedOsmBuildingId(null);
+    setInspectingOsmBuildingId(null);
+    setViewMode('parks');
+    setInspectorOpen(true);
+    setMobileGuideOpen(false);
+    setMobileTab('3d');
+  };
+
   const handleCityChange = (city: string) => {
     setCityFilter(city);
     const hub = CITY_HUBS.find((h) => h.name === (city === 'All' ? 'All Cities' : city));
@@ -326,22 +338,40 @@ export default function App() {
               <span className="absolute inset-x-0 bottom-0 h-[2px] bg-sky-600" aria-hidden="true" />
             )}
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setViewMode('career');
+              setMobileGuideOpen(false);
+              setMobileTab('3d');
+            }}
+            className={`relative flex h-full cursor-pointer items-center gap-1.5 transition-colors duration-150 whitespace-nowrap shrink-0 ${
+              viewMode === 'career' ? 'text-slate-950 font-semibold' : 'hover:text-slate-900'
+            }`}
+          >
+            Career Switch
+            {viewMode === 'career' && (
+              <span className="absolute inset-x-0 bottom-0 h-[2px] bg-sky-600" aria-hidden="true" />
+            )}
+          </button>
         </nav>
 
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setInspectorOpen((prev) => !prev)}
-            aria-pressed={inspectorOpen}
-            className="hidden h-8 cursor-pointer items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors duration-150 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0 lg:inline-flex"
-          >
-            {inspectorOpen ? (
-              <PanelRightClose className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-            ) : (
-              <PanelRightOpen className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-            )}
-            {viewMode === 'parks' ? 'Park details' : 'Building guide'}
-          </button>
+          {viewMode !== 'career' && (
+            <button
+              type="button"
+              onClick={() => setInspectorOpen((prev) => !prev)}
+              aria-pressed={inspectorOpen}
+              className="hidden h-8 cursor-pointer items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors duration-150 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0 lg:inline-flex"
+            >
+              {inspectorOpen ? (
+                <PanelRightClose className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+              ) : (
+                <PanelRightOpen className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+              )}
+              {viewMode === 'parks' ? 'Park details' : 'Building guide'}
+            </button>
+          )}
 
           <a
             href={headerMapsUrl}
@@ -358,6 +388,10 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className="relative flex min-h-0 flex-1 overflow-hidden">
+        {viewMode === 'career' ? (
+          <CareerSwitchGame onViewParkOnMap={handleViewParkFromCareer} />
+        ) : (
+        <>
         {/* Left Directory Sidebar */}
         <aside
           aria-label={viewMode === 'parks' ? 'IT parks directory' : 'Company campus directory'}
@@ -374,7 +408,7 @@ export default function App() {
                 viewMode === 'parks' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              IT Parks Map
+              IT Parks
             </button>
             <button
               type="button"
@@ -383,7 +417,18 @@ export default function App() {
                 viewMode === 'buildings' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Exploded 3D
+              Exploded
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('career');
+                setMobileGuideOpen(false);
+                setMobileTab('3d');
+              }}
+              className="flex-1 rounded-md px-2 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:text-slate-900 cursor-pointer"
+            >
+              Career
             </button>
           </div>
 
@@ -776,56 +821,79 @@ export default function App() {
             <BuildingInspector campus={selectedCampus} />
           )}
         </aside>
+        </>
+        )}
       </main>
 
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="flex h-12 shrink-0 items-center justify-around border-t border-slate-200/90 bg-white lg:hidden"
+        className="flex h-12 shrink-0 items-center justify-around border-t border-slate-200/90 bg-white md:hidden"
       >
         <button
           type="button"
           onClick={() => {
+            if (viewMode === 'career') setViewMode('parks');
             setMobileGuideOpen(false);
             setMobileTab('3d');
           }}
           className={`flex h-full flex-1 flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium transition-colors cursor-pointer ${
-            !mobileGuideOpen && mobileTab === '3d'
+            viewMode !== 'career' && !mobileGuideOpen && mobileTab === '3d'
               ? 'text-sky-700 font-semibold'
               : 'text-slate-500 hover:text-slate-900'
           }`}
         >
           <MapIcon className="h-4 w-4" aria-hidden="true" />
-          <span>{viewMode === 'parks' ? '3D Map' : '3D Model'}</span>
+          <span>{viewMode === 'buildings' ? '3D Model' : '3D Map'}</span>
         </button>
 
         <button
           type="button"
           onClick={() => {
-            setMobileGuideOpen(true);
+            setViewMode('career');
+            setMobileGuideOpen(false);
+            setMobileTab('3d');
           }}
           className={`flex h-full flex-1 flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium transition-colors cursor-pointer ${
-            mobileGuideOpen ? 'text-sky-700 font-semibold' : 'text-slate-500 hover:text-slate-900'
+            viewMode === 'career'
+              ? 'text-sky-700 font-semibold'
+              : 'text-slate-500 hover:text-slate-900'
           }`}
         >
-          <Building2 className="h-4 w-4" aria-hidden="true" />
-          <span>Details</span>
+          <Briefcase className="h-4 w-4" aria-hidden="true" />
+          <span>Career</span>
         </button>
+
+        {viewMode !== 'career' && (
+          <button
+            type="button"
+            onClick={() => {
+              setMobileGuideOpen(true);
+            }}
+            className={`flex h-full flex-1 flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium transition-colors cursor-pointer ${
+              mobileGuideOpen ? 'text-sky-700 font-semibold' : 'text-slate-500 hover:text-slate-900'
+            }`}
+          >
+            <Building2 className="h-4 w-4" aria-hidden="true" />
+            <span>Details</span>
+          </button>
+        )}
 
         <button
           type="button"
           onClick={() => {
+            if (viewMode === 'career') setViewMode('parks');
             setMobileGuideOpen(false);
             setMobileTab('list');
           }}
           className={`flex h-full flex-1 flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium transition-colors cursor-pointer ${
-            !mobileGuideOpen && mobileTab === 'list'
+            viewMode !== 'career' && !mobileGuideOpen && mobileTab === 'list'
               ? 'text-sky-700 font-semibold'
               : 'text-slate-500 hover:text-slate-900'
           }`}
         >
           <List className="h-4 w-4" aria-hidden="true" />
-          <span>{viewMode === 'parks' ? 'Parks' : 'Campuses'}</span>
+          <span>{viewMode === 'buildings' ? 'Campuses' : 'Parks'}</span>
         </button>
       </nav>
     </div>
