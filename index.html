@@ -27,8 +27,8 @@
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased">
     <div id="root">
-      <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#334155;background:#f8fafc;">
-        <div style="text-align:center;padding:24px;">
+      <div id="campus3d-boot" style="min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:'Plus Jakarta Sans',system-ui,-apple-system,sans-serif;color:#334155;background:#f8fafc;">
+        <div style="text-align:center;padding:24px;max-width:440px;">
           <div style="font-size:15px;font-weight:700;color:#0f172a;">Loading Campus3D Atlas…</div>
           <div style="margin-top:6px;font-size:12px;color:#64748b;">Preparing 3D IT park maps and architectural models</div>
         </div>
@@ -39,6 +39,121 @@
         Campus3D Atlas requires JavaScript to run. Please enable JavaScript and reload this page.
       </div>
     </noscript>
+    <script>
+      (function () {
+        window.__CAMPUS3D_BOOTED__ = false;
+        var shown = false;
+
+        function makeEl(tag, css, text) {
+          var el = document.createElement(tag);
+          if (css) el.style.cssText = css;
+          if (typeof text === 'string') el.textContent = text;
+          return el;
+        }
+
+        function showBootIssue(title, detail, rawDetail) {
+          if (window.__CAMPUS3D_BOOTED__ || shown) return;
+          shown = true;
+          var root = document.getElementById('root');
+          if (!root) return;
+          root.textContent = '';
+
+          var wrap = makeEl(
+            'div',
+            "min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#f8fafc;font-family:'Plus Jakarta Sans',system-ui,-apple-system,sans-serif;color:#0f172a;"
+          );
+          var card = makeEl(
+            'div',
+            'width:100%;max-width:460px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:24px;box-shadow:0 1px 3px rgba(15,23,42,0.06);'
+          );
+          card.appendChild(makeEl('div', 'font-size:16px;font-weight:700;color:#0f172a;', title));
+          card.appendChild(makeEl('p', 'margin:10px 0 0;font-size:13px;line-height:1.55;color:#475569;', detail));
+          if (rawDetail) {
+            card.appendChild(
+              makeEl(
+                'p',
+                'margin:10px 0 0;font-size:11px;line-height:1.45;color:#64748b;word-break:break-word;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:#f1f5f9;padding:8px 10px;border-radius:6px;',
+                rawDetail
+              )
+            );
+          }
+          var actions = makeEl('div', 'margin-top:16px;display:flex;flex-wrap:wrap;gap:8px;');
+          var reloadBtn = makeEl(
+            'button',
+            'height:36px;padding:0 14px;border:none;border-radius:8px;background:#0f172a;color:#ffffff;font-size:12px;font-weight:600;cursor:pointer;',
+            'Reload latest version'
+          );
+          reloadBtn.type = 'button';
+          reloadBtn.onclick = function () {
+            try {
+              var u = new URL(window.location.href);
+              u.searchParams.set('_r', String(Date.now()));
+              window.location.replace(u.toString());
+            } catch (e) {
+              window.location.reload();
+            }
+          };
+          actions.appendChild(reloadBtn);
+          card.appendChild(actions);
+          wrap.appendChild(card);
+          root.appendChild(wrap);
+        }
+
+        function onBootError(event) {
+          if (window.__CAMPUS3D_BOOTED__) return;
+          var target = event && event.target;
+          if (target && target.tagName === 'SCRIPT') {
+            var src = target.getAttribute('src') || target.src || '';
+            if (src.indexOf('/src/main.tsx') !== -1) {
+              showBootIssue(
+                'GitHub Pages is serving unbuilt source files',
+                'Your site loaded the raw index.html instead of the compiled dist/ build. On GitHub, open Settings -> Pages -> Build and deployment -> Source and select GitHub Actions, then re-run the deployment.',
+                'Failed to load module: ' + src
+              );
+              return;
+            }
+            showBootIssue(
+              'Could not load Campus3D Atlas script',
+              'The compiled JavaScript bundle failed to download. If you deployed manually, make sure both index.html and the entire assets/ folder were uploaded together, or use GitHub Actions.',
+              'Failed to load: ' + src
+            );
+            return;
+          }
+          var msg =
+            (event && event.message) ||
+            (event && event.reason && (event.reason.message || String(event.reason))) ||
+            '';
+          if (msg) {
+            showBootIssue(
+              'Campus3D Atlas failed to start',
+              'An error occurred before the app finished loading. Try reloading the latest version below.',
+              msg
+            );
+          }
+        }
+
+        window.addEventListener('error', onBootError, true);
+        window.addEventListener('unhandledrejection', onBootError);
+
+        window.__CAMPUS3D_BOOT_TIMER__ = window.setTimeout(function () {
+          if (window.__CAMPUS3D_BOOTED__) return;
+          var rawScript = document.querySelector('script[src="/src/main.tsx"]');
+          if (rawScript) {
+            showBootIssue(
+              'Still waiting for unbuilt app entry',
+              'If this is your deployed GitHub Pages site, switch Settings -> Pages -> Build and deployment -> Source to GitHub Actions so the compiled dist/ build is served.',
+              'Entry script: /src/main.tsx'
+            );
+          } else {
+            showBootIssue(
+              'Campus3D Atlas is taking longer than usual',
+              'The app bundle is slow to download or a cached page is out of sync after a redeploy. Click below to fetch the latest version.',
+              'Check your connection or browser console (F12) for any blocked/404 asset.'
+            );
+          }
+        }, 12000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
